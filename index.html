@@ -1,727 +1,697 @@
-<h2 class="sr-only">Control de finanzas personales — tablero mensual de ingresos, egresos y ahorro</h2>
-
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1215">
+<title>MiBilletón</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.19.0/dist/tabler-icons.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.43.4/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-
 <style>
-  :root {
-    --bg-main: #0b1215;
-    --bg-card: #141f23;
-    --bg-input: #1c2a30;
-    --border-color: #24373e;
-    --text-main: #f3f4f6;
-    --text-muted: #9ca3af;
-    
-    /* Colores temáticos financieros */
-    --money-green: #10b981;
-    --money-green-hover: #059669;
-    --expense-red: #ef4444;
-    --fixed-blue: #3b82f6;
-    --saving-purple: #8b5cf6;
-    --accent-gold: #f59e0b;
-  }
-
-  body {
-    background-color: var(--bg-main);
-    color: var(--text-main);
-    font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    margin: 0;
-    padding: 10px;
-  }
-
-  .card {
-    background: var(--bg-card);
-    border: 1px solid var(--border-color);
-    border-radius: 16px;
-    padding: 1.25rem;
-    margin-bottom: 16px;
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
-  }
-  
-  .mcard {
-    background: var(--bg-input);
-    border-radius: 12px;
-    padding: 1rem;
-    border: 1px solid transparent;
-    transition: all 0.3s ease;
-  }
-  .mcard:hover {
-    border-color: var(--border-color);
-    transform: translateY(-2px);
-  }
-
-  .tabs-container {
-    display: flex;
-    gap: 8px;
-    border-bottom: 1px solid var(--border-color);
-    margin-bottom: 1.5rem;
-    overflow-x: auto;
-    padding-bottom: 8px;
-    scrollbar-width: none;
-  }
-  .tabs-container::-webkit-scrollbar { display: none; }
-
-  .tab-btn {
-    padding: 10px 18px;
-    background: var(--bg-card);
-    cursor: pointer;
-    font-size: 13px;
-    color: var(--text-muted);
-    border-radius: 20px;
-    font-weight: 500;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    white-space: nowrap;
-    transition: all 0.2s ease;
-    border: 1px solid var(--border-color);
-  }
-  .tab-btn.active {
-    color: #fff;
-    background: var(--money-green);
-    border-color: var(--money-green);
-    box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
-  }
-  .tab-btn:hover:not(.active) {
-    background: var(--bg-input);
-    color: var(--text-main);
-  }
-
-  .panel { display: none; }
-  .panel.active { display: block; }
-
-  .row-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 12px 0;
-    border-bottom: 1px solid var(--border-color);
-  }
-  .row-item:last-child { border-bottom: none; }
-
-  .badge {
-    display: inline-block;
-    font-size: 11px;
-    padding: 4px 10px;
-    border-radius: 20px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-  }
-
-  .form-row {
-    display: flex;
-    gap: 10px;
-    flex-wrap: wrap;
-    align-items: center;
-    margin-top: 10px;
-  }
-  .form-row input, .form-row select {
-    flex: 1;
-    min-width: 140px;
-    background: var(--bg-input);
-    border: 1px solid var(--border-color);
-    color: var(--text-main);
-    padding: 12px;
-    border-radius: 10px;
-    font-size: 14px;
-    outline: none;
-    transition: border 0.2s;
-  }
-  .form-row input:focus, .form-row select:focus {
-    border-color: var(--money-green);
-  }
-  
-  button.btn-action {
-    background: var(--money-green);
-    color: white;
-    border: none;
-    padding: 12px 20px;
-    border-radius: 10px;
-    font-weight: 600;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    transition: background 0.2s;
-  }
-  button.btn-action:hover { background: var(--money-green-hover); }
-
-  .btn-del {
-    background: none;
-    border: none;
-    cursor: pointer;
-    color: var(--expense-red);
-    padding: 6px;
-    font-size: 16px;
-    border-radius: 6px;
-    transition: background 0.2s;
-  }
-  .btn-del:hover { background: rgba(239, 68, 68, 0.1); }
-
-  .pbar { height: 6px; background: var(--bg-input); border-radius: 4px; overflow: hidden; margin-top: 8px; }
-  .pbar-f { height: 100%; border-radius: 4px; transition: width .5s ease; }
-  
-  .tip-card {
-    background: var(--bg-card);
-    border: 1px solid var(--border-color);
-    border-radius: 14px;
-    padding: 1.25rem;
-    margin-bottom: 12px;
-    border-left: 4px solid var(--money-green);
-  }
+:root{
+  --bg-main:#0b1215;--bg-card:#141f23;--bg-input:#1c2a30;--border-color:#24373e;
+  --text-main:#f3f4f6;--text-muted:#9ca3af;
+  --money-green:#10b981;--money-green-hover:#059669;--expense-red:#ef4444;
+  --fixed-blue:#3b82f6;--saving-purple:#8b5cf6;--accent-gold:#f59e0b;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+body{background:var(--bg-main);color:var(--text-main);font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;margin:0;
+  padding:max(10px,env(safe-area-inset-top)) 12px max(24px,env(safe-area-inset-bottom))}
+.wrap{max-width:1000px;margin:0 auto}
+.card{background:var(--bg-card);border:1px solid var(--border-color);border-radius:16px;padding:1.1rem;margin-bottom:16px}
+.card h3{font-size:15px;font-weight:600;margin:0 0 12px;display:flex;align-items:center;gap:6px}
+.mcard{background:var(--bg-input);border-radius:12px;padding:1rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+.two{display:grid;grid-template-columns:1fr;gap:16px}
+@media(min-width:860px){.two{grid-template-columns:1fr 1fr}}
+.tabs{display:flex;gap:8px;border-bottom:1px solid var(--border-color);margin-bottom:1.25rem;overflow-x:auto;padding-bottom:8px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab-btn{padding:9px 16px;background:var(--bg-card);cursor:pointer;font-size:13px;color:var(--text-muted);border-radius:20px;font-weight:500;
+  display:flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid var(--border-color);font-family:inherit}
+.tab-btn.active{color:#fff;background:var(--money-green);border-color:var(--money-green)}
+.tab-btn:hover:not(.active){background:var(--bg-input);color:var(--text-main)}
+.panel{display:none}.panel.active{display:block}
+.row-item{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid var(--border-color)}
+.row-item:last-child{border-bottom:none}
+.badge{display:inline-block;font-size:11px;padding:3px 9px;border-radius:20px;font-weight:600;white-space:nowrap}
+.form-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px}
+input,select{background:var(--bg-input);border:1px solid var(--border-color);color:var(--text-main);padding:11px;border-radius:10px;font-size:14px;outline:none;font-family:inherit;min-height:42px}
+.form-row input,.form-row select{flex:1;min-width:130px}
+input:focus,select:focus{border-color:var(--money-green)}
+label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted);flex:1;min-width:130px}
+label.f input,label.f select{width:100%;min-width:0}
+.btn-action{background:var(--money-green);color:#fff;border:none;padding:11px 18px;border-radius:10px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:42px;font-family:inherit}
+.btn-action:hover{filter:brightness(.92)}
+.btn-ghost{background:none;border:1px solid var(--border-color);color:var(--text-main);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit;display:inline-flex;align-items:center;gap:4px;min-height:32px}
+.btn-del{background:none;border:none;cursor:pointer;color:var(--expense-red);padding:6px;font-size:16px;border-radius:6px}
+.btn-del:hover{background:rgba(239,68,68,.1)}
+.pbar{height:7px;background:var(--bg-input);border-radius:4px;overflow:hidden;margin-top:8px}
+.pbar-f{height:100%;border-radius:4px;transition:width .5s ease}
+.sub{font-size:12px;color:var(--text-muted)}
+.num{font-variant-numeric:tabular-nums}
+.big{font-size:30px;font-weight:700;line-height:1.1}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--border-color);font-size:14px}
+.kv:last-child{border-bottom:0}
+.alert{background:rgba(239,68,68,.12);color:#fca5a5;border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px}
+.info{background:rgba(59,130,246,.1);border:1px solid var(--fixed-blue);border-radius:12px;padding:12px;margin-bottom:16px;font-size:13px;line-height:1.5}
+.empty{text-align:center;color:var(--text-muted);padding:1.25rem 0;margin:0;font-size:13px}
+/* medios de pago */
+.mi{display:inline-flex;vertical-align:middle;flex-shrink:0}
+.mi svg{display:block;border-radius:6px}
+.mbtn{background:var(--bg-input);border:2px solid transparent;border-radius:10px;padding:4px;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;gap:2px;color:var(--text-muted);font-family:inherit;min-width:44px;min-height:44px;justify-content:center}
+.mbtn small{font-size:10px}
+.mbtn:hover{border-color:var(--border-color)}
+.mbtn.sel{border-color:var(--money-green);color:var(--text-main)}
+.mbtn.hab{border-color:rgba(245,158,11,.6)}
+.picker{display:flex;gap:6px;flex-wrap:wrap}
+/* fijos */
+.fijo{background:var(--bg-input);border-radius:12px;padding:12px;margin-bottom:10px;border:1px solid var(--border-color)}
+.fijo.ok{border-color:rgba(16,185,129,.5)}
+.fijo-top{display:flex;gap:10px;align-items:flex-start}
+.fijo-ico{width:36px;height:36px;border-radius:10px;background:var(--bg-card);display:flex;align-items:center;justify-content:center;font-size:18px;color:var(--fixed-blue);flex-shrink:0}
+.fijo-n{font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.payrow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-color)}
+.parc{width:110px;min-width:0;padding:8px;font-size:13px;min-height:44px}
+.edit{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-color)}
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px;border-bottom:1px solid var(--border-color)}
+th:first-child,td:first-child,th:last-child,td:last-child{text-align:left}
+th{color:var(--text-muted);font-weight:600}
+.pos{color:var(--money-green)}.neg{color:var(--expense-red)}
+.top{padding:.5rem 0 1rem;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.mnav{display:flex;align-items:center;gap:6px;background:var(--bg-card);border:1px solid var(--border-color);border-radius:30px;padding:4px 10px}
+.mnav button{background:none;border:none;cursor:pointer;font-size:18px;color:var(--text-main);min-width:36px;min-height:36px}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--money-green);display:inline-block}
+.dot.busy{background:var(--accent-gold)}
+#toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--bg-card);border:1px solid var(--money-green);
+  padding:10px 16px;border-radius:12px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .25s;z-index:10;max-width:calc(100% - 32px)}
+#toast.show{opacity:1}#toast.bad{border-color:var(--expense-red)}
+.center{min-height:80vh;display:flex;align-items:center;justify-content:center}
+details summary{cursor:pointer;font-weight:600;font-size:15px}
+[hidden]{display:none!important}
 </style>
+</head>
+<body>
+<div class="wrap">
 
-<div style="padding: 1rem 0; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;">
-  <div>
-    <h1 style="font-size: 22px; font-weight: 600; margin: 0 0 4px; display: flex; align-items: center; gap: 8px;">
-      <i class="ti ti-wallet" style="color: var(--money-green);"></i> MiBilletón Pro Cloud
-    </h1>
-    <p style="font-size: 13px; color: var(--text-muted); margin: 0;">Sincronizado de forma segura y en tiempo real con Supabase</p>
-  </div>
-  <div style="display: flex; align-items: center; gap: 8px; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 30px; padding: 6px 14px;">
-    <button id="prevBtn" style="background:none; border:none; cursor:pointer; font-size:18px; color:var(--text-main);" aria-label="Mes anterior"><i class="ti ti-chevron-left"></i></button>
-    <span id="monthLabel" style="font-size: 14px; font-weight: 600; min-width: 110px; text-align: center; text-transform: capitalize;"></span>
-    <button id="nextBtn" style="background:none; border:none; cursor:pointer; font-size:18px; color:var(--text-main);" aria-label="Mes siguiente"><i class="ti ti-chevron-right"></i></button>
-  </div>
+<!-- ======= LOGIN ======= -->
+<div id="login" class="center" hidden>
+  <form id="lf" class="card" style="width:100%;max-width:380px">
+    <h3><i class="ti ti-wallet" style="color:var(--money-green)"></i> MiBilletón</h3>
+    <p class="sub" style="margin:0 0 14px">Entra con el usuario que creaste en Supabase.</p>
+    <label class="f">Correo<input id="le" type="email" autocomplete="username" required></label>
+    <label class="f" style="margin-top:10px">Contraseña<input id="lp" type="password" autocomplete="current-password" required></label>
+    <button class="btn-action" style="margin-top:14px;width:100%;justify-content:center">Entrar</button>
+    <p id="lerr" class="sub" style="color:var(--expense-red);margin:10px 0 0"></p>
+  </form>
 </div>
 
-<div class="tabs-container" role="tablist">
-  <button class="tab-btn active" data-tab="overview" role="tab" aria-selected="true"><i class="ti ti-layout-dashboard"></i>Resumen</button>
-  <button class="tab-btn" data-tab="income" role="tab"><i class="ti ti-square-rounded-arrow-down" style="color: var(--money-green);"></i>Ingresos</button>
-  <button class="tab-btn" data-tab="expenses" role="tab"><i class="ti ti-square-rounded-arrow-up" style="color: var(--expense-red);"></i>Egresos</button>
-  <button class="tab-btn" data-tab="fixed" role="tab"><i class="ti ti-pin" style="color: var(--fixed-blue);"></i>Gastos Fijos</button>
-  <button class="tab-btn" data-tab="savings" role="tab"><i class="ti ti-piggy-bank" style="color: var(--saving-purple);"></i>Ahorro</button>
-  <button class="tab-btn" data-tab="tips" role="tab"><i class="ti ti-bulb-filled" style="color: var(--accent-gold);"></i>Consejos</button>
-</div>
+<!-- ======= CONFIRMACIÓN DESDE CORREO ======= -->
+<div id="paylink" class="center" hidden><div class="card" style="width:100%;max-width:420px" id="paycard">Verificando enlace…</div></div>
 
-<div id="panel-overview" class="panel active" role="tabpanel">Inicializando sistema...</div>
-<div id="panel-income" class="panel" role="tabpanel"></div>
-<div id="panel-expenses" class="panel" role="tabpanel"></div>
-<div id="panel-fixed" class="panel" role="tabpanel"></div>
-<div id="panel-savings" class="panel" role="tabpanel"></div>
-<div id="panel-tips" class="panel" role="tabpanel"></div>
+<!-- ======= APP ======= -->
+<div id="app" hidden>
+  <div class="top">
+    <div>
+      <h1 style="font-size:22px;font-weight:600;margin:0 0 4px;display:flex;align-items:center;gap:8px">
+        <i class="ti ti-wallet" style="color:var(--money-green)"></i> MiBilletón
+      </h1>
+      <p class="sub" style="margin:0;display:flex;align-items:center;gap:6px"><span id="dot" class="dot"></span><span id="syncTxt">Sincronizado con Supabase</span></p>
+    </div>
+    <div class="mnav">
+      <button id="prevBtn" aria-label="Mes anterior"><i class="ti ti-chevron-left"></i></button>
+      <span id="monthLabel" style="font-size:14px;font-weight:600;min-width:120px;text-align:center"></span>
+      <button id="nextBtn" aria-label="Mes siguiente"><i class="ti ti-chevron-right"></i></button>
+    </div>
+  </div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="resumen" role="tab"><i class="ti ti-layout-dashboard"></i>Resumen</button>
+    <button class="tab-btn" data-tab="pagos" role="tab"><i class="ti ti-checklist" style="color:var(--fixed-blue)"></i>Pagos del mes</button>
+    <button class="tab-btn" data-tab="movs" role="tab"><i class="ti ti-arrows-exchange" style="color:var(--expense-red)"></i>Movimientos</button>
+    <button class="tab-btn" data-tab="metas" role="tab"><i class="ti ti-target-arrow" style="color:var(--saving-purple)"></i>Metas y ahorro</button>
+    <button class="tab-btn" data-tab="proy" role="tab"><i class="ti ti-calendar-stats" style="color:var(--accent-gold)"></i>Proyección</button>
+    <button class="tab-btn" data-tab="ajustes" role="tab"><i class="ti ti-settings"></i>Ajustes</button>
+  </div>
+
+  <div id="panel-resumen" class="panel active" role="tabpanel">Cargando…</div>
+  <div id="panel-pagos" class="panel" role="tabpanel"></div>
+  <div id="panel-movs" class="panel" role="tabpanel"></div>
+  <div id="panel-metas" class="panel" role="tabpanel"></div>
+  <div id="panel-proy" class="panel" role="tabpanel"></div>
+  <div id="panel-ajustes" class="panel" role="tabpanel"></div>
+</div>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
-// =============== CONFIGURACIÓN GLOBAL SUPABASE ===============
-const SB_URL = "https://pknkexsoidbvseftndos.supabase.co"; 
+// =================== CONFIGURACIÓN ===================
+const SB_URL = "https://pknkexsoidbvseftndos.supabase.co";
+// La "anon key" es pública por diseño; los datos los protege RLS + login.
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBrbmtleHNvaWRidnNlZnRuZG9zIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0OTU5NjAsImV4cCI6MjA5NTA3MTk2MH0.n7jBEp608AxcGaGawJCCwyG8cAhEM_R311Z7xTpP5Jo";
+const FN = SB_URL + "/functions/v1";
+const sb = window.supabase.createClient(SB_URL, SB_KEY);
 
-let supabase = null;
-
+// =================== CONSTANTES ===================
 const MO=['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const MOc=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
 const CATS=['Alimentación','Transporte','Vivienda','Salud','Educación','Entretenimiento','Ropa','Tecnología','Servicios','Deudas','Otros'];
 const CICO={'Alimentación':'ti-soup','Transporte':'ti-motorbike','Vivienda':'ti-home-2','Salud':'ti-heart-handshake','Educación':'ti-book-2','Entretenimiento':'ti-device-gamepad-2','Ropa':'ti-shirt','Tecnología':'ti-device-laptop','Servicios':'ti-bolt','Deudas':'ti-building-bank','Otros':'ti-package'};
 const CC=['#10b981','#3b82f6','#ef4444','#f59e0b','#8b5cf6','#ec4899','#14b8a6','#6366f1','#a855f7','#f43f5e'];
+const ORIGEN={app:['ti-device-mobile','app'],telegram:['ti-brand-telegram','Telegram'],email:['ti-mail','correo']};
 
-let Y = new Date().getFullYear(), M = new Date().getMonth();
-let db_ingresos = [], db_variables = [], db_config_fijos = [], db_abonos_fijos = [], db_ahorros = [];
-let currentTab = 'overview';
-let ci = null;
-
-const COP = n => new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0,maximumFractionDigits:0}).format(n||0);
-const getPeriodo = () => `${Y}_${String(M+1).padStart(2,'0')}`;
-
-const cG=()=>'var(--money-green)';
-const cR=()=>'var(--expense-red)';
-const cB=()=>'var(--fixed-blue)';
-const cP=()=>'var(--saving-purple)';
-const cA=()=>'var(--accent-gold)';
-
-// Forzar la validación e inyección asíncrona de la librería externa
-function inicializarClienteSeguro() {
-  const SupabaseLib = window.supabase || (window.Supabase && window.Supabase.createClient ? window.Supabase : null);
-  if (SupabaseLib) {
-    if (typeof SupabaseLib.createClient === 'function') {
-      supabase = SupabaseLib.createClient(SB_URL, SB_KEY);
-    } else if (typeof SupabaseLib === 'function') {
-      supabase = SupabaseLib(SB_URL, SB_KEY);
-    }
-    return true;
-  }
-  return false;
+// Íconos de medios de pago (insignias con los colores de cada entidad).
+// Si quieres los logos oficiales, cambia "g" por <image href="img/nequi.png" .../>.
+const MEDIOS={
+  nequi:{n:'Nequi',bg:'#200020',g:'<text x="12" y="16.6" text-anchor="middle" font-family="Arial,sans-serif" font-size="13" font-weight="800" fill="#DA0081">N</text>'},
+  bancolombia:{n:'Bancolombia',bg:'#FDDA24',g:'<path d="M5 16.5l3.2-9h2.6l-3.2 9zM9.6 16.5l3.2-9h2.6l-3.2 9zM14.2 16.5l3.2-9H20l-3.2 9z" fill="#111"/>'},
+  davivienda:{n:'Davivienda',bg:'#E1251B',g:'<path d="M5.5 12.2 12 6.5l6.5 5.7V18h-4.2v-3.6H9.7V18H5.5z" fill="#fff"/>'},
+  nu:{n:'Nu',bg:'#820AD1',g:'<text x="12" y="15.6" text-anchor="middle" font-family="Arial,sans-serif" font-size="10.5" font-weight="700" fill="#fff">nu</text>'},
+  efectivo:{n:'Efectivo',bg:'#14532d',g:'<rect x="3.5" y="7.5" width="17" height="9.5" rx="1.6" fill="#4ade80"/><circle cx="12" cy="12.25" r="2.4" fill="#14532d"/><circle cx="6.3" cy="12.25" r=".9" fill="#14532d"/><circle cx="17.7" cy="12.25" r=".9" fill="#14532d"/>'}
+};
+function svgM(k,s=22){
+  const m=MEDIOS[k];
+  if(!m) return `<span class="mi" title="Sin medio"><svg width="${s}" height="${s}" viewBox="0 0 24 24" aria-label="Sin medio"><rect width="24" height="24" rx="6" fill="#374151"/><text x="12" y="16.5" text-anchor="middle" font-size="12" fill="#9ca3af" font-family="Arial">?</text></svg></span>`;
+  return `<span class="mi" title="${m.n}"><svg width="${s}" height="${s}" viewBox="0 0 24 24" role="img" aria-label="${m.n}"><rect width="24" height="24" rx="6" fill="${m.bg}"/>${m.g}</svg></span>`;
 }
 
-async function init() {
-  setupTabs();
-  setupMonthNavigation();
-  document.getElementById('monthLabel').innerText = `${MO[M]} ${Y}`;
-  
-  let conecto = inicializarClienteSeguro();
-  if (!conecto) {
-    await new Promise(resolve => setTimeout(resolve, 400));
-    conecto = inicializarClienteSeguro();
-  }
+// =================== ESTADO ===================
+const HOY=new Date();
+let Y=HOY.getFullYear(), M=HOY.getMonth();
+const per=(y,m)=>y+'_'+String(m+1).padStart(2,'0');
+const P0=per(Y,M);            // mes real de hoy
+const PM=()=>per(Y,M);        // mes que estás viendo
+let AJ={ingreso_esperado:0,extra_esperado:0,colchon_pct:5,medio_default:'nequi',dias_aviso:3};
+let FIJOS=[],ABONOS=[],ING=[],VAR=[],AHO=[],METAS=[];
+let tab='resumen', chart=null, EDIT=null;
+const PICK={};
 
-  if (!supabase) {
-    document.getElementById('panel-overview').innerHTML = `
-      <div class="card" style="border-color: var(--expense-red); text-align: center; padding: 2rem;">
-        <i class="ti ti-alert-triangle" style="font-size: 42px; color: var(--expense-red);"></i>
-        <h3 style="margin: 12px 0 6px;">Error de Enlace CDN</h3>
-        <p style="color: var(--text-muted); font-size: 14px; margin:0;">No se pudo instanciar la SDK de Supabase. Refresca la vista o comprueba la red.</p>
-      </div>`;
-    return;
-  }
-  await fetchData();
+// =================== UTILIDADES ===================
+const N=x=>Number(x)||0;
+const COP=n=>new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',minimumFractionDigits:0,maximumFractionDigits:0}).format(Math.round(n||0));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $=id=>document.getElementById(id);
+const val=id=>($(id)?.value||'').trim();
+function perDiff(a,b){const[ay,am]=a.split('_').map(Number),[by,bm]=b.split('_').map(Number);return(by-ay)*12+(bm-am)}
+function perAdd(p,k){const[y,m]=p.split('_').map(Number);const d=new Date(y,m-1+k,1);return per(d.getFullYear(),d.getMonth())}
+function perNom(p){const[y,m]=p.split('_');return MOc[m-1]+' '+y}
+const monthToPer=v=>v?v.replace('-','_'):null;
+const perToMonth=p=>p?p.replace('_','-'):'';
+function diasMes(p){const[y,m]=p.split('_').map(Number);return new Date(y,m,0).getDate()}
+
+let toastT;
+function toast(msg,bad){const t=$('toast');t.textContent=msg;t.className='show'+(bad?' bad':'');clearTimeout(toastT);toastT=setTimeout(()=>t.className='',2600)}
+async function q(p){const r=await p;if(r.error){console.error(r.error);toast('Error: '+r.error.message,true);throw r.error}return r.data}
+function busy(on){$('dot').className='dot'+(on?' busy':'');$('syncTxt').textContent=on?'Sincronizando…':'Sincronizado con Supabase'}
+
+// Un fijo aplica en un mes si no tiene cuotas o si el mes está dentro de sus cuotas
+function activo(f,p){
+  if(f.activo===false) return false;
+  if(!f.inicio_periodo) return true;
+  const d=perDiff(f.inicio_periodo,p);
+  if(d<0) return false;
+  if(f.cuotas_total && d>=f.cuotas_total) return false;
+  return true;
+}
+const cuotaTxt=(f,p)=>f.cuotas_total&&f.inicio_periodo?`Cuota ${perDiff(f.inicio_periodo,p)+1} de ${f.cuotas_total}`:'';
+const abonosDe=f=>ABONOS.filter(a=>String(a.id_gasto_fijo)===String(f.id));
+const pagadoDe=f=>abonosDe(f).reduce((s,a)=>s+N(a.monto_abonado),0);
+const restanteDe=f=>Math.max(0,N(f.amount)-pagadoDe(f));
+
+// Metas: cuánto ahorrar al mes desde hoy hasta el mes del pago
+function metaInfo(m){
+  const ah=AHO.filter(a=>a.meta_id===m.id).reduce((s,a)=>s+N(a.monto),0);
+  const falta=Math.max(0,N(m.valor)-ah);
+  const k=m.mes_objetivo?perDiff(P0,m.mes_objetivo):0;
+  const mensual=m.cumplida||falta===0?0:(k>0?falta/k:0);
+  return{ah,falta,k,mensual,pct:N(m.valor)>0?Math.min(100,Math.round(ah/N(m.valor)*100)):0};
+}
+// Plan esperado de un mes (ingreso esperado − fijos − metas − colchón)
+function plan(p){
+  const ing=N(AJ.ingreso_esperado)+N(AJ.extra_esperado);
+  const fij=FIJOS.filter(f=>activo(f,p)).reduce((s,f)=>s+N(f.amount),0);
+  const i=perDiff(P0,p);
+  const met=METAS.reduce((s,m)=>{const x=metaInfo(m);return s+(i>=0&&i<x.k?x.mensual:0)},0);
+  const col=ing*N(AJ.colchon_pct)/100;
+  return{ing,fij,met,col,vari:ing-fij-met-col};
+}
+const tI=()=>ING.reduce((s,i)=>s+N(i.monto),0);
+const tAb=()=>ABONOS.reduce((s,a)=>s+N(a.monto_abonado),0);
+const tV=()=>VAR.reduce((s,v)=>s+N(v.monto),0);
+const tE=()=>tV()+tAb();
+const tAhorro=()=>AHO.filter(a=>!a.meta_id).reduce((s,a)=>s+N(a.monto),0);
+
+function estado(f,p,rest){
+  if(rest===0) return{t:'Pagado',c:'var(--money-green)'};
+  if(p<P0) return{t:'No se pagó',c:'var(--expense-red)'};
+  if(p>P0) return{t:f.dia_pago?'Día '+f.dia_pago:'Pendiente',c:'var(--text-muted)'};
+  if(!f.dia_pago) return{t:'Pendiente',c:'var(--text-muted)'};
+  const d=Math.min(f.dia_pago,diasMes(p))-HOY.getDate();
+  if(d<0) return{t:`Vencido hace ${-d} día${d===-1?'':'s'}`,c:'var(--expense-red)'};
+  if(d===0) return{t:'Vence hoy',c:'var(--accent-gold)'};
+  if(d<=N(AJ.dias_aviso)) return{t:`Vence en ${d} día${d===1?'':'s'}`,c:'var(--accent-gold)'};
+  return{t:'Día '+f.dia_pago,c:'var(--text-muted)'};
 }
 
-async function fetchData() {
-  try {
-    const per = getPeriodo();
-    document.getElementById('monthLabel').innerText = `${MO[M]} ${Y}`;
+// =================== ARRANQUE ===================
+const QS=new URLSearchParams(location.search);
+if(QS.get('pagar')) modoEnlaceCorreo(); else arrancar();
 
-    const [f1, f2, f3, f4, f5] = await Promise.all([
-      supabase.from('config_fijos').select('*'),
-      supabase.from('ingresos').select('*').eq('mes_periodo', per),
-      supabase.from('gastos_variables').select('*').eq('mes_periodo', per),
-      supabase.from('abonos_fijos').select('*').eq('mes_periodo', per),
-      supabase.from('ahorros').select('*') // Trae todos los históricos para calcular acumulados
-    ]);
-
-    db_config_fijos = f1.data || [];
-    db_ingresos = f2.data || [];
-    db_variables = f3.data || [];
-    db_abonos_fijos = f4.data || [];
-    db_ahorros = f5.data || [];
-
+async function arrancar(){
+  const{data:{session}}=await sb.auth.getSession();
+  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')mostrarLogin()});
+  if(session) iniciarApp(); else mostrarLogin();
+}
+function mostrarLogin(){
+  $('app').hidden=true;$('login').hidden=false;
+  $('lf').onsubmit=async e=>{
+    e.preventDefault();$('lerr').textContent='';
+    const{error}=await sb.auth.signInWithPassword({email:val('le'),password:$('lp').value});
+    if(error){$('lerr').textContent='No se pudo entrar: '+error.message;return}
+    $('lp').value='';iniciarApp();
+  };
+}
+let iniciado=false;
+function iniciarApp(){
+  $('login').hidden=true;$('app').hidden=false;
+  if(iniciado){fetchData();return}
+  iniciado=true;
+  document.querySelectorAll('.tab-btn').forEach(b=>b.addEventListener('click',()=>{
+    tab=b.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-selected',x===b)});
+    document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id==='panel-'+tab));
     render();
-  } catch (error) {
-    console.error("Fallo al sincronizar con Supabase:", error);
+  }));
+  $('prevBtn').onclick=()=>{M--;if(M<0){M=11;Y--}fetchData()};
+  $('nextBtn').onclick=()=>{M++;if(M>11){M=0;Y++}fetchData()};
+  // Tiempo real: si pagas desde Telegram o el correo, la app se actualiza sola
+  let t;const refrescar=()=>{clearTimeout(t);t=setTimeout(fetchData,400)};
+  sb.channel('cambios')
+    .on('postgres_changes',{event:'*',schema:'public',table:'abonos_fijos'},refrescar)
+    .on('postgres_changes',{event:'*',schema:'public',table:'ingresos'},refrescar)
+    .on('postgres_changes',{event:'*',schema:'public',table:'gastos_variables'},refrescar)
+    .subscribe();
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refrescar()});
+  fetchData();
+}
+
+async function fetchData(){
+  const P=PM();
+  $('monthLabel').textContent=`${MO[M]} ${Y}`;
+  busy(true);
+  try{
+    const r=await Promise.all([
+      sb.from('ajustes').select('*').eq('id',1).maybeSingle(),
+      sb.from('config_fijos').select('*').order('dia_pago',{ascending:true,nullsFirst:false}),
+      sb.from('abonos_fijos').select('*').eq('mes_periodo',P).order('created_at'),
+      sb.from('ingresos').select('*').eq('mes_periodo',P).order('created_at',{ascending:false}),
+      sb.from('gastos_variables').select('*').eq('mes_periodo',P).order('created_at',{ascending:false}),
+      sb.from('ahorros').select('*').order('created_at',{ascending:false}),
+      sb.from('metas').select('*').order('mes_objetivo')
+    ]);
+    const err=r.find(x=>x.error);
+    if(err) throw err.error;
+    if(r[0].data) AJ=r[0].data;
+    [FIJOS,ABONOS,ING,VAR,AHO,METAS]=r.slice(1).map(x=>x.data||[]);
+    busy(false);render();
+  }catch(e){
+    console.error(e);busy(false);
+    $('panel-'+tab).innerHTML=`<div class="card" style="border-color:var(--expense-red)"><h3><i class="ti ti-alert-triangle" style="color:var(--expense-red)"></i> No se pudieron cargar los datos</h3>
+      <p class="sub" style="margin:0">${esc(e.message||e)}</p>
+      <p class="sub">¿Ya ejecutaste <b>supabase/sql/001_esquema.sql</b> y te agregaste como dueño con <b>002_dueno_y_recordatorios.sql</b>?</p></div>`;
   }
 }
 
-// Cálculo de Totales del Período
-const tI = () => db_ingresos.reduce((s,i) => s + Number(i.monto), 0);
-const tF = () => db_config_fijos.reduce((s,f) => s + Number(f.amount), 0);
-const tAbonadoFijos = () => db_abonos_fijos.reduce((s,a) => s + Number(a.monto_abonado), 0);
-const tV = () => db_variables.reduce((s,v) => s + Number(v.monto), 0);
-const tE = () => tV() + tAbonadoFijos();
-const bal = () => tI() - tE();
-
-// Cálculos de Ahorros
-const tAhorroHistorico = () => db_ahorros.reduce((s,a) => s + Number(a.monto), 0);
-const tAhorroMesActual = () => db_ahorros.filter(a => a.mes_periodo === getPeriodo()).reduce((s,a) => s + Number(a.monto), 0);
-
-function bd() {
-  const b = {};
-  db_variables.forEach(v => { b[v.categoria] = (b[v.categoria] || 0) + Number(v.monto); });
-  db_config_fijos.forEach(f => {
-    const abonos = db_abonos_fijos.filter(a => a.id_gasto_fijo === f.id).reduce((s,a) => s + Number(a.monto_abonado), 0);
-    if(abonos > 0) b[f.category] = (b[f.category] || 0) + abonos;
-  });
-  return b;
+function render(){
+  ({resumen:rResumen,pagos:rPagos,movs:rMovs,metas:rMetas,proy:rProy,ajustes:rAjustes})[tab]();
 }
 
-function mc(label, val, color, sub=''){
-  return `<div class="mcard"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);margin-bottom:6px;">${label}</div><div style="font-size:22px;font-weight:700;color:${color};font-variant-numeric:tabular-nums;">${val}</div>${sub?`<div style="font-size:12px;color:var(--text-muted);margin-top:4px;display:flex;align-items:center;gap:4px;">${sub}</div>`:''}</div>`;
+function mc(label,v,color,sub=''){
+  return `<div class="mcard"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--text-muted);margin-bottom:6px">${label}</div>
+  <div class="num" style="font-size:21px;font-weight:700;color:${color}">${v}</div>${sub?`<div class="sub" style="margin-top:4px">${sub}</div>`:''}</div>`;
+}
+const kv=(a,b)=>`<div class="kv"><span>${a}</span><span class="num">${b}</span></div>`;
+
+// Selector de medio (para formularios)
+function picker(key){
+  PICK[key]??=AJ.medio_default||'nequi';
+  return `<div class="picker" role="group" aria-label="Medio">${Object.keys(MEDIOS).map(k=>
+    `<button type="button" class="mbtn ${PICK[key]===k?'sel':''}" aria-pressed="${PICK[key]===k}" onclick="pick('${key}','${k}',this)">${svgM(k,26)}<small>${MEDIOS[k].n}</small></button>`).join('')}</div>`;
+}
+function pick(key,k,btn){
+  PICK[key]=k;
+  btn.parentElement.querySelectorAll('.mbtn').forEach(b=>{b.classList.toggle('sel',b===btn);b.setAttribute('aria-pressed',b===btn)});
 }
 
-function render() {
-  if (currentTab === 'overview') renderOverview();
-  if (currentTab === 'income') renderIncome();
-  if (currentTab === 'expenses') renderExpenses();
-  if (currentTab === 'fixed') renderFixed();
-  if (currentTab === 'savings') renderSavings();
-  if (currentTab === 'tips') renderTips();
-}
-
-// ================= PANEL: RESUMEN GENERAL =================
-function renderOverview() {
-  if (ci) { ci.destroy(); ci = null; }
-  const inc = tI(), exp = tE(), b = bal(), savedTotal = tAhorroHistorico(), savedMes = tAhorroMesActual();
-  
-  const pct = inc > 0 ? Math.round((exp / inc) * 100) : 0;
-  const fpct = inc > 0 ? Math.round((tAbonadoFijos() / inc) * 100) : 0;
-  const bdo = bd();
-
-  document.getElementById('panel-overview').innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:1.5rem;">
-      ${mc('Ingresos', COP(inc), cG(), '<i class="ti ti-trending-up"></i> Entradas')}
-      ${mc('Egresos Reales', COP(exp), cR(), '<i class="ti ti-trending-down"></i> Pagos Out')}
-      ${mc('Balance Cuenta', COP(b), b>=0?cG():cR(), b>=0?'<i class="ti ti-check"></i> Melo en Caja':'<i class="ti ti-alert-triangle"></i> En déficit')}
-      ${mc('Ahorro Total Fijo', COP(savedTotal), cP(), `<i class="ti ti-calendar-stats"></i> Este mes: ${COP(savedMes)}`)}
-    </div>
-
-    ${inc > 0 ? `
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;display:flex;align-items:center;gap:6px;"><i class="ti ti-activity" style="color:var(--money-green);"></i> Indicadores de Salud Financiera</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;">
-        <div class="mcard"><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Egresos / Ingresos</div><div style="font-size:22px;font-weight:700;color:${pct>90?cR():pct>70?cA():cG()};">${pct}%</div><div style="font-size:12px;margin-top:4px;">${pct>90?'⚠ Gasto crítico':pct>70?'⚡ Cuidado peligro':'✓ Rango seguro'}</div></div>
-        <div class="mcard"><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Fijos Pagados / Ingresos</div><div style="font-size:22px;font-weight:700;color:${fpct>50?cR():cG()};">${fpct}%</div><div style="font-size:12px;margin-top:4px;">${fpct>50?'⚠ Mucho compromiso fixed':'✓ Fijos estables'}</div></div>
-        <div class="mcard"><div style="font-size:11px;color:var(--text-muted);margin-bottom:4px;">Meta de Ahorro (20%)</div><div style="font-size:22px;font-weight:700;color:${cG()};">${COP(Math.round(inc*.2))}</div><div style="font-size:12px;margin-top:4px;color:var(--text-muted);">Ideal del período</div></div>
-      </div>
-    </div>` : ''}
-
-    ${Object.keys(bdo).length > 0 ? `
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:14px;"><i class="ti ti-chart-donut" style="color:var(--fixed-blue);"></i> Distribución de Salidas del Mes</div>
-      <div style="display:grid;grid-template-columns:1fr 140px;gap:16px;align-items:center;">
-        <div>${Object.entries(bdo).sort((a,b)=>b[1]-a[1]).map(([cat,amt],i)=>`
-          <div style="margin-bottom:12px;">
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;font-size:13px;">
-              <span><i class="ti ${CICO[cat]||'ti-package'}" style="margin-right:6px;color:var(--text-muted);"></i>${cat}</span>
-              <span style="font-weight:600;font-variant-numeric:tabular-nums;">${COP(amt)}</span>
-            </div>
-            <div class="pbar"><div class="pbar-f" style="width:${exp>0?Math.round((amt/exp)*100):0}%;background:${CC[i%CC.length]};"></div></div>
-          </div>`).join('')}
+// =================== TARJETA DE UN FIJO ===================
+function fijoCard(f){
+  const p=PM(),pag=pagadoDe(f),rest=Math.max(0,N(f.amount)-pag),st=estado(f,p,rest),id=esc(f.id);
+  const abs=abonosDe(f);
+  const lista=abs.map(a=>`<div class="row-item" style="padding:6px 0">
+      <span class="sub" style="display:flex;align-items:center;gap:6px">${svgM(a.medio,18)} ${esc(MEDIOS[a.medio]?.n||'Sin medio')}
+        <i class="ti ${(ORIGEN[a.origen]||ORIGEN.app)[0]}" title="Registrado desde ${(ORIGEN[a.origen]||ORIGEN.app)[1]}"></i></span>
+      <span style="display:flex;align-items:center;gap:6px"><b class="num" style="font-size:13px">${COP(a.monto_abonado)}</b>
+      <button class="btn-del" title="Deshacer este pago" aria-label="Deshacer pago" onclick="rmAbono('${esc(a.id)}')"><i class="ti ti-arrow-back-up"></i></button></span></div>`).join('');
+  const edit=EDIT===String(f.id)?`<div class="edit">
+      <label class="f">Nombre<input id="e_n" value="${esc(f.name)}"></label>
+      <label class="f">Monto mensual<input id="e_a" type="number" inputmode="numeric" value="${N(f.amount)}"></label>
+      <label class="f">Categoría<select id="e_c">${CATS.map(c=>`<option ${c===f.category?'selected':''}>${c}</option>`).join('')}</select></label>
+      <label class="f">Día de pago<input id="e_d" type="number" min="1" max="31" inputmode="numeric" value="${f.dia_pago??''}"></label>
+      <label class="f">Medio habitual<select id="e_m"><option value="">—</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===f.medio_pago?'selected':''}>${MEDIOS[k].n}</option>`).join('')}</select></label>
+      <label class="f">Nº de cuotas (vacío = siempre)<input id="e_cu" type="number" min="1" inputmode="numeric" value="${f.cuotas_total??''}"></label>
+      <label class="f">Primera cuota<input id="e_i" type="month" value="${perToMonth(f.inicio_periodo)}"></label>
+      <label class="f" style="flex-direction:row;align-items:center;gap:8px;min-height:42px"><input id="e_no" type="checkbox" style="min-height:0" ${f.notificar!==false?'checked':''}> Recordarme por Telegram/correo</label>
+      <div style="display:flex;gap:8px;width:100%"><button class="btn-action" onclick="saveF('${id}')"><i class="ti ti-device-floppy"></i> Guardar</button>
+      <button class="btn-ghost" onclick="EDIT=null;render()">Cancelar</button>
+      <button class="btn-ghost" style="margin-left:auto;color:var(--expense-red)" onclick="rmF('${id}')"><i class="ti ti-trash"></i> Eliminar</button></div>
+    </div>`:'';
+  return `<div class="fijo ${rest===0?'ok':''}">
+    <div class="fijo-top">
+      <div class="fijo-ico"><i class="ti ${CICO[f.category]||'ti-package'}"></i></div>
+      <div style="flex:1;min-width:0">
+        <div class="fijo-n">${esc(f.name)} ${f.notificar===false?'<i class="ti ti-bell-off sub" title="Sin recordatorio"></i>':''}</div>
+        <div class="sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
+          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${f.dia_pago?' · día '+f.dia_pago:' · <span style="color:var(--accent-gold)">sin día de pago</span>'}${cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
         </div>
-        <div style="position:relative;height:140px;"><canvas id="cc"></canvas></div>
       </div>
-    </div>` : `<div class="card" style="text-align:center;padding:2.5rem;color:var(--text-muted);"><i class="ti ti-chart-pie" style="font-size:42px;display:block;margin:0 auto 12px;color:var(--border-color);"></i><p style="margin:0;font-size:14px;">Mete movimientos este mes para desbloquear los gráficos en tiempo real.</p></div>`}
-  `;
-
-  if(Object.keys(bdo).length > 0){
-    setTimeout(() => {
-      const cv = document.getElementById('cc'); if(!cv) return;
-      ci = new Chart(cv, {
-        type: 'doughnut',
-        data: { labels: Object.keys(bdo), datasets: [{ data: Object.values(bdo), backgroundColor: CC.slice(0,Object.keys(bdo).length), borderWidth: 0, hoverOffset: 4 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, cutout: '70%' }
-      });
-    }, 80);
-  }
+      <div style="text-align:right">
+        <div class="num" style="font-weight:700;font-size:14px">${COP(f.amount)}</div>
+        <span class="badge" style="background:var(--bg-card);color:${st.c}">${st.t}</span>
+      </div>
+      <button class="btn-ghost" style="padding:6px" aria-label="Editar ${esc(f.name)}" onclick="EDIT=EDIT==='${id}'?null:'${id}';render()"><i class="ti ti-pencil"></i></button>
+    </div>
+    ${pag>0&&rest>0?`<div class="pbar"><div class="pbar-f" style="width:${Math.round(pag/N(f.amount)*100)}%;background:var(--fixed-blue)"></div></div><div class="sub" style="margin-top:4px">Abonado ${COP(pag)} · falta ${COP(rest)}</div>`:''}
+    ${abs.length?`<div style="margin-top:8px">${lista}</div>`:''}
+    ${rest>0?`<div class="payrow"><span class="sub">Pagado con:</span>
+      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" title="Pagado con ${MEDIOS[k].n}" aria-label="Marcar ${esc(f.name)} pagado con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}')">${svgM(k,26)}</button>`).join('')}
+      <input id="parc_${id}" class="parc" type="number" inputmode="numeric" placeholder="¿Parcial? $" aria-label="Monto parcial (opcional)"></div>`:''}
+    ${edit}
+  </div>`;
 }
 
-// ================= PANEL: INGRESOS =================
-function renderIncome() {
-  document.getElementById('panel-income').innerHTML = `
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;"><i class="ti ti-plus" style="color:var(--money-green);"></i> Registrar Nuevo Ingreso Real</div>
-      <div class="form-row">
-        <input id="iD" placeholder="Ej. Sueldo quincena, Trabajo extra, Freelance..." style="flex:2;" />
-        <input id="iA" type="number" placeholder="Monto $" />
-        <button class="btn-action" onclick="addI()"><i class="ti ti-plus"></i> Añadir</button>
+async function pagar(id,medio){
+  const parc=N($('parc_'+id)?.value)||null;
+  const r=await q(sb.rpc('registrar_pago_fijo',{p_fijo:String(id),p_periodo:PM(),p_medio:medio,p_origen:'app',p_monto:parc}));
+  toast(r.estado==='pagado'?`✓ ${r.nombre}: ${COP(r.monto)} con ${MEDIOS[medio].n}`:r.estado==='ya_pagado'?'Ya estaba pagado':'No se pudo: '+r.estado, r.estado!=='pagado'&&r.estado!=='ya_pagado');
+  fetchData();
+}
+async function rmAbono(id){await q(sb.from('abonos_fijos').delete().eq('id',id));toast('Pago deshecho');fetchData()}
+async function saveF(id){
+  const cu=parseInt(val('e_cu'))||null,ini=monthToPer(val('e_i'));
+  if(cu&&!ini) return toast('Si tiene cuotas, indica el mes de la primera cuota',true);
+  if(!val('e_n')||N(val('e_a'))<=0) return toast('Escribe nombre y monto',true);
+  await q(sb.from('config_fijos').update({name:val('e_n'),amount:N(val('e_a')),category:val('e_c'),dia_pago:parseInt(val('e_d'))||null,
+    medio_pago:val('e_m')||null,cuotas_total:cu,inicio_periodo:ini,notificar:$('e_no').checked}).eq('id',id));
+  EDIT=null;toast('Guardado');fetchData();
+}
+async function rmF(id){
+  if(!confirm('¿Eliminar este gasto fijo? También se borran sus pagos registrados.'))return;
+  await q(sb.from('config_fijos').delete().eq('id',id));EDIT=null;fetchData();
+}
+async function addF(){
+  const n=val('fN'),a=N(val('fA')),cu=parseInt(val('fCu'))||null,ini=monthToPer(val('fIni'));
+  if(!n||a<=0) return toast('Escribe nombre y monto',true);
+  if(cu&&!ini) return toast('Si tiene cuotas, indica el mes de la primera cuota',true);
+  await q(sb.from('config_fijos').insert([{name:n,amount:a,category:val('fC'),dia_pago:parseInt(val('fD'))||null,medio_pago:PICK.fijo||null,cuotas_total:cu,inicio_periodo:ini,notificar:true}]));
+  toast('Gasto fijo agregado');fetchData();
+}
+
+// =================== RESUMEN ===================
+function rResumen(){
+  if(chart){chart.destroy();chart=null}
+  const p=PM(),inc=tI(),exp=tE(),b=inc-exp,pl=plan(p);
+  const act=FIJOS.filter(f=>activo(f,p)),pend=act.filter(f=>restanteDe(f)>0),pagados=act.length-pend.length;
+  const varReal=tV(),usoVar=pl.vari>0?Math.min(100,Math.round(varReal/pl.vari*100)):0;
+  // por categoría
+  const cat={};VAR.forEach(v=>cat[v.categoria||'Otros']=(cat[v.categoria||'Otros']||0)+N(v.monto));
+  act.forEach(f=>{const a=pagadoDe(f);if(a>0)cat[f.category]=(cat[f.category]||0)+a});
+  // por medio
+  const med={};const add=(k,c,v)=>{k=MEDIOS[k]?k:'sin';(med[k]??={in:0,out:0})[c]+=v};
+  ING.forEach(i=>add(i.medio,'in',N(i.monto)));VAR.forEach(v=>add(v.medio,'out',N(v.monto)));ABONOS.forEach(a=>add(a.medio,'out',N(a.monto_abonado)));
+  const metasMes=METAS.filter(m=>!m.cumplida&&m.mes_objetivo===p);
+
+  $('panel-resumen').innerHTML=`
+  <div class="grid">
+    ${mc('Ingresos reales',COP(inc),'var(--money-green)','<i class="ti ti-trending-up"></i> Lo que entró')}
+    ${mc('Egresos reales',COP(exp),'var(--expense-red)','<i class="ti ti-trending-down"></i> Fijos pagados + variables')}
+    ${mc('Balance',COP(b),b>=0?'var(--money-green)':'var(--expense-red)',b>=0?'<i class="ti ti-check"></i> Melo en caja':'<i class="ti ti-alert-triangle"></i> En déficit')}
+    ${mc('Fondo de ahorro',COP(tAhorro()),'var(--saving-purple)','<i class="ti ti-piggy-bank"></i> Sin contar metas')}
+  </div>
+  <div class="two">
+    <div>
+      <div class="card">
+        <h3><i class="ti ti-checklist" style="color:var(--fixed-blue)"></i> Pagos de ${MO[M]} <span class="sub" style="margin-left:auto">${pagados} de ${act.length} pagados</span></h3>
+        <div class="pbar" style="margin:0 0 12px"><div class="pbar-f" style="width:${act.length?Math.round(pagados/act.length*100):0}%;background:var(--money-green)"></div></div>
+        ${pend.length?pend.map(fijoCard).join(''):`<p class="empty"><i class="ti ti-confetti" style="font-size:28px;display:block;margin-bottom:6px;color:var(--money-green)"></i>${act.length?'¡Todo pagado este mes!':'Agrega tus gastos fijos en "Pagos del mes".'}</p>`}
+      </div>
+      ${metasMes.length?`<div class="card" style="border-left:4px solid var(--accent-gold)"><h3><i class="ti ti-calendar-event" style="color:var(--accent-gold)"></i> Pagos grandes este mes</h3>
+        ${metasMes.map(m=>{const x=metaInfo(m);return kv(esc(m.nombre),`${COP(m.valor)} <span class="sub">(ahorrado ${COP(x.ah)})</span>`)}).join('')}</div>`:''}
+    </div>
+    <div>
+      <div class="card">
+        <h3><i class="ti ti-calculator" style="color:var(--money-green)"></i> Plan del mes</h3>
+        <div class="big num ${pl.vari<0?'neg':'pos'}">${COP(pl.vari)}</div>
+        <div class="sub" style="margin:4px 0 10px">disponible para gastos variables (mercado, transporte, salidas)</div>
+        ${kv('Ingreso esperado',COP(pl.ing))}${kv('Gastos fijos y cuotas','− '+COP(pl.fij))}${kv('Ahorro para metas','− '+COP(pl.met))}${kv(`Colchón (${N(AJ.colchon_pct)}%)`,'− '+COP(pl.col))}
+        ${pl.ing===0?'<div class="info" style="margin:10px 0 0">Escribe tu sueldo esperado en <b>Ajustes</b> para calcular el plan.</div>':''}
+        ${pl.vari<0?`<div class="alert">Te faltan ${COP(-pl.vari)} al mes. Revisa fijos, alarga el plazo de una meta o suma ingresos extra.</div>`:''}
+        ${pl.vari>0?`<div style="margin-top:12px" class="sub">Llevas ${COP(varReal)} en variables (${usoVar}%)</div><div class="pbar"><div class="pbar-f" style="width:${usoVar}%;background:${usoVar>90?'var(--expense-red)':usoVar>70?'var(--accent-gold)':'var(--money-green)'}"></div></div>`:''}
+      </div>
+      <div class="card">
+        <h3><i class="ti ti-building-bank" style="color:var(--fixed-blue)"></i> Por dónde se movió la plata</h3>
+        ${Object.keys(med).length?Object.entries(med).map(([k,v])=>`<div class="row-item">
+          <span style="display:flex;align-items:center;gap:8px">${svgM(k==='sin'?null:k,24)} ${k==='sin'?'Sin medio':MEDIOS[k].n}</span>
+          <span class="num" style="text-align:right;font-size:13px"><span class="pos">+${COP(v.in)}</span> · <span class="neg">−${COP(v.out)}</span></span></div>`).join(''):'<p class="empty">Sin movimientos este mes.</p>'}
       </div>
     </div>
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <div style="font-size:15px;font-weight:600;"><i class="ti ti-list" style="color:var(--text-muted);"></i> Entradas de ${MO[M]}</div>
-        <div style="font-size:18px;font-weight:700;color:var(--money-green);font-variant-numeric:tabular-nums;">${COP(tI())}</div>
-      </div>
-      <div id="income_rows_target"></div>
-    </div>`;
+  </div>
+  ${Object.keys(cat).length?`<div class="card"><h3><i class="ti ti-chart-donut" style="color:var(--fixed-blue)"></i> Salidas por categoría</h3>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) 140px;gap:16px;align-items:center">
+      <div>${Object.entries(cat).sort((a,b)=>b[1]-a[1]).map(([c,a],i)=>`<div style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;font-size:13px"><span><i class="ti ${CICO[c]||'ti-package'}" style="margin-right:6px;color:var(--text-muted)"></i>${esc(c)}</span><b class="num">${COP(a)}</b></div>
+        <div class="pbar"><div class="pbar-f" style="width:${exp>0?Math.round(a/exp*100):0}%;background:${CC[i%CC.length]}"></div></div></div>`).join('')}</div>
+      <div style="position:relative;height:140px"><canvas id="cc" aria-label="Gráfico de salidas por categoría"></canvas></div>
+    </div></div>`:''}
+  <details class="card"><summary><i class="ti ti-bulb" style="color:var(--accent-gold)"></i> Regla 50/30/20 y consejos</summary>
+    ${inc>0?`<div class="grid" style="margin-top:12px">${mc('50% necesidades',COP(inc*.5),'var(--fixed-blue)')}${mc('30% gustos',COP(inc*.3),'var(--accent-gold)')}${mc('20% ahorro',COP(inc*.2),'var(--money-green)')}</div>`:''}
+    <p class="sub" style="line-height:1.6"><b>Págate a ti primero:</b> apenas llegue el sueldo aparta el ahorro de metas y del fondo; vive con lo que queda.<br>
+    <b>Abono a capital:</b> si te entra plata extra, abona a capital con reducción de plazo en tus créditos.<br>
+    <b>Moto:</b> guarda un poquito al mes para kit de arrastre, llantas y pastillas, así no te llega todo de golpe.<br>
+    <b>Gastos hormiga:</b> cafés, domicilios y suscripciones que no usas suman más de lo que parece.</p>
+  </details>`;
 
-  const target = document.getElementById('income_rows_target');
-  if(db_ingresos.length === 0) {
-    target.innerHTML = `<p style="text-align:center;color:var(--text-muted);padding:1.5rem 0;margin:0;font-size:14px;"><i class="ti ti-cash-off" style="display:block;font-size:32px;margin:0 auto 8px;color:var(--border-color);"></i>Sin registros en este período.</p>`;
-  } else {
-    target.innerHTML = db_ingresos.map(i => `
-      <div class="row-item">
-        <div><div style="font-size:14px;font-weight:600;">${i.descripcion}</div></div>
-        <div style="display:flex;align-items:center;gap:12px;"><span style="font-weight:700;color:var(--money-green);font-variant-numeric:tabular-nums;">+${COP(i.monto)}</span><button class="btn-del" onclick="rmI('${i.id}')"><i class="ti ti-trash"></i></button></div>
-      </div>`).join('');
+  if(Object.keys(cat).length){
+    chart=new Chart($('cc'),{type:'doughnut',data:{labels:Object.keys(cat).sort((a,b)=>cat[b]-cat[a]),datasets:[{data:Object.values(cat).sort((a,b)=>b-a),backgroundColor:CC,borderWidth:0}]},
+      options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.label}: ${COP(c.raw)}`}}},cutout:'70%'}});
   }
 }
 
+// =================== PAGOS DEL MES (FIJOS) ===================
+function rPagos(){
+  const p=PM(),act=FIJOS.filter(f=>activo(f,p)),otros=FIJOS.filter(f=>!activo(f,p));
+  const total=act.reduce((s,f)=>s+N(f.amount),0),pag=act.reduce((s,f)=>s+Math.min(N(f.amount),pagadoDe(f)),0);
+  $('panel-pagos').innerHTML=`
+  <div class="info"><i class="ti ti-bell-ringing" style="color:var(--fixed-blue)"></i> Toca el ícono del banco por donde pagaste y listo.
+    Si configuraste el bot, te llegará un recordatorio a <b>Telegram</b> y al <b>correo</b> ${N(AJ.dias_aviso)} días antes con los mismos botones: no tienes que entrar a la app.</div>
+  <div class="grid">${mc('Comprometido',COP(total),'var(--fixed-blue)')}${mc('Ya pagado',COP(pag),'var(--money-green)')}${mc('Falta',COP(total-pag),total-pag>0?'var(--accent-gold)':'var(--money-green)')}</div>
+  <div class="card"><h3><i class="ti ti-list-check"></i> ${MO[M]} ${Y}</h3>
+    ${act.length?act.map(fijoCard).join(''):'<p class="empty">No hay gastos fijos para este mes.</p>'}</div>
+  <div class="card"><h3><i class="ti ti-circle-plus" style="color:var(--fixed-blue)"></i> Nuevo gasto fijo o crédito en cuotas</h3>
+    <div class="form-row">
+      <label class="f" style="flex:2">Nombre<input id="fN" placeholder="Arriendo, Internet, Maestría…"></label>
+      <label class="f">Monto mensual<input id="fA" type="number" inputmode="numeric" placeholder="$"></label>
+      <label class="f">Categoría<select id="fC">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+      <label class="f">Día de pago<input id="fD" type="number" min="1" max="31" inputmode="numeric" placeholder="1-31"></label>
+    </div>
+    <div class="form-row">
+      <label class="f">Nº de cuotas (solo créditos)<input id="fCu" type="number" min="1" inputmode="numeric" placeholder="Vacío = todos los meses"></label>
+      <label class="f">Primera cuota<input id="fIni" type="month"></label>
+    </div>
+    <div class="sub" style="margin:12px 0 6px">¿Por dónde lo pagas normalmente?</div>
+    ${picker('fijo')}
+    <button class="btn-action" style="margin-top:12px;background:var(--fixed-blue)" onclick="addF()"><i class="ti ti-plus"></i> Agregar</button>
+  </div>
+  ${otros.length?`<div class="card"><h3 class="sub"><i class="ti ti-clock-pause"></i> No aplican este mes</h3>${otros.map(f=>{
+    const d=f.inicio_periodo?perDiff(f.inicio_periodo,p):0;
+    return kv(`${esc(f.name)} <span class="sub">· ${f.activo===false?'pausado':d<0?'empieza '+perNom(f.inicio_periodo):'terminó '+perNom(perAdd(f.inicio_periodo,f.cuotas_total-1))}</span>`,
+      `<button class="btn-ghost" aria-label="Editar ${esc(f.name)}" onclick="EDIT='${esc(f.id)}';render()">${COP(f.amount)} <i class="ti ti-pencil"></i></button>`)}).join('')}
+    ${EDIT&&otros.some(f=>String(f.id)===EDIT)?otros.filter(f=>String(f.id)===EDIT).map(fijoCard).join(''):''}</div>`:''}`;
+}
+
+// =================== MOVIMIENTOS ===================
+function movRow(x,tipo){
+  const g=tipo==='g';
+  return `<div class="row-item">
+    <div style="display:flex;align-items:center;gap:10px;min-width:0">${svgM(x.medio,26)}
+      <div style="min-width:0"><div style="font-size:14px;font-weight:600;overflow-wrap:anywhere">${esc(x.descripcion)}</div>
+      <div class="sub">${g?`<i class="ti ${CICO[x.categoria]||'ti-package'}"></i> ${esc(x.categoria)} · `:''}${MEDIOS[x.medio]?.n||'Sin medio'}${x.created_at?' · '+new Date(x.created_at).toLocaleDateString('es-CO',{day:'numeric',month:'short'}):''}</div></div></div>
+    <div style="display:flex;align-items:center;gap:8px"><b class="num ${g?'neg':'pos'}">${g?'−':'+'}${COP(x.monto)}</b>
+    <button class="btn-del" aria-label="Eliminar" onclick="rmMov('${g?'gastos_variables':'ingresos'}','${esc(x.id)}')"><i class="ti ti-trash"></i></button></div></div>`;
+}
+function rMovs(){
+  $('panel-movs').innerHTML=`<div class="two">
+  <div>
+    <div class="card"><h3><i class="ti ti-square-rounded-arrow-down" style="color:var(--money-green)"></i> Registrar ingreso</h3>
+      <div class="form-row"><input id="iD" placeholder="Sueldo, quincena, freelance…" style="flex:2"><input id="iA" type="number" inputmode="numeric" placeholder="Monto $"></div>
+      <div class="sub" style="margin:12px 0 6px">¿Dónde te entró?</div>${picker('ing')}
+      <button class="btn-action" style="margin-top:12px" onclick="addI()"><i class="ti ti-plus"></i> Añadir ingreso</button></div>
+    <div class="card"><h3><i class="ti ti-list"></i> Entradas de ${MO[M]} <b class="num pos" style="margin-left:auto">${COP(tI())}</b></h3>
+      ${ING.length?ING.map(i=>movRow(i,'i')).join(''):'<p class="empty">Sin ingresos en este mes.</p>'}</div>
+  </div>
+  <div>
+    <div class="card"><h3><i class="ti ti-square-rounded-arrow-up" style="color:var(--expense-red)"></i> Registrar gasto variable</h3>
+      <div class="form-row"><input id="eD" placeholder="¿En qué gastaste?" style="flex:2"><input id="eA" type="number" inputmode="numeric" placeholder="Monto $"></div>
+      <div class="form-row"><select id="eC">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></div>
+      <div class="sub" style="margin:12px 0 6px">¿Con qué pagaste?</div>${picker('gas')}
+      <button class="btn-action" style="margin-top:12px;background:var(--expense-red)" onclick="addE()"><i class="ti ti-minus"></i> Descontar</button></div>
+    <div class="card"><h3><i class="ti ti-shopping-cart" style="color:var(--expense-red)"></i> Gastos variables <b class="num neg" style="margin-left:auto">${COP(tV())}</b></h3>
+      ${VAR.length?VAR.map(v=>movRow(v,'g')).join(''):'<p class="empty">Sin gastos variables.</p>'}</div>
+    <div class="card"><h3><i class="ti ti-pin" style="color:var(--fixed-blue)"></i> Pagos de fijos <b class="num" style="margin-left:auto;color:var(--fixed-blue)">${COP(tAb())}</b></h3>
+      ${ABONOS.length?ABONOS.map(a=>{const f=FIJOS.find(x=>String(x.id)===String(a.id_gasto_fijo));
+        return `<div class="row-item"><span style="display:flex;align-items:center;gap:8px;font-size:13px">${svgM(a.medio,22)} ${esc(f?f.name:'Obligación')}
+          <i class="ti ${(ORIGEN[a.origen]||ORIGEN.app)[0]} sub" title="Desde ${(ORIGEN[a.origen]||ORIGEN.app)[1]}"></i></span><b class="num" style="color:var(--fixed-blue);font-size:13px">−${COP(a.monto_abonado)}</b></div>`}).join(''):'<p class="empty">Aún no hay pagos de fijos este mes.</p>'}</div>
+  </div></div>`;
+}
 async function addI(){
-  const d = document.getElementById('iD').value.trim();
-  const a = parseInt(document.getElementById('iA').value);
-  if(!d || !a || a <= 0) return;
-  await supabase.from('ingresos').insert([{ monto: a, descripcion: d, mes_periodo: getPeriodo() }]);
-  await fetchData();
+  const d=val('iD'),a=N(val('iA'));if(!d||a<=0)return toast('Escribe descripción y monto',true);
+  await q(sb.from('ingresos').insert([{monto:a,descripcion:d,mes_periodo:PM(),medio:PICK.ing}]));toast('Ingreso guardado');fetchData();
 }
-
-async function rmI(id){
-  await supabase.from('ingresos').delete().eq('id', id);
-  await fetchData();
+async function addE(){
+  const d=val('eD'),a=N(val('eA'));if(!d||a<=0)return toast('Escribe descripción y monto',true);
+  await q(sb.from('gastos_variables').insert([{monto:a,descripcion:d,categoria:val('eC'),mes_periodo:PM(),medio:PICK.gas}]));toast('Gasto guardado');fetchData();
 }
+async function rmMov(t,id){if(!confirm('¿Eliminar este movimiento?'))return;await q(sb.from(t).delete().eq('id',id));fetchData()}
 
-// ================= PANEL: EGRESOS (VARIABLES Y FIJOS COBRADOS) =================
-function renderExpenses() {
-  const b = bal(), inc = tI(), exp = tE();
-  document.getElementById('panel-expenses').innerHTML = `
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;"><i class="ti ti-minus" style="color:var(--expense-red);"></i> Registrar Gasto Diario Variable</div>
-      <div class="form-row">
-        <input id="eD" placeholder="¿En qué gastaste?" style="flex:2;" />
-        <select id="eC">${CATS.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
-        <input id="eA" type="number" placeholder="Monto $" />
-        <button class="btn-action" style="background:var(--expense-red);" onclick="addE()"><i class="ti ti-plus"></i> Descontar</button>
-      </div>
+// =================== METAS Y AHORRO ===================
+function rMetas(){
+  const act=METAS.filter(m=>!m.cumplida),hechas=METAS.filter(m=>m.cumplida);
+  const totalMes=act.reduce((s,m)=>s+metaInfo(m).mensual,0);
+  const ref=FIJOS.filter(f=>activo(f,P0)).reduce((s,f)=>s+N(f.amount),0)+tV()||1200000;
+  const fondo=tAhorro(),meses=fondo/ref;
+  const logFondo=AHO.filter(a=>!a.meta_id).slice(0,8);
+  $('panel-metas').innerHTML=`
+  <div class="grid">${mc('Ahorrar este mes para metas',COP(totalMes),'var(--saving-purple)','<i class="ti ti-info-circle"></i> Apártalo apenas llegue el sueldo')}
+    ${mc('Fondo de emergencia',COP(fondo),'var(--money-green)',`Cubre ${meses.toFixed(1)} meses de gastos`)}</div>
+  <div class="card"><h3><i class="ti ti-target-arrow" style="color:var(--saving-purple)"></i> Nuevo gasto grande / meta</h3>
+    <p class="sub" style="margin:0 0 6px">Ej.: “para junio necesito $2.000.000” → te digo cuánto ahorrar cada mes desde ya.</p>
+    <div class="form-row">
+      <label class="f" style="flex:2">¿Qué es?<input id="mN" placeholder="Papeles de la moto, SOAT, viaje…"></label>
+      <label class="f">Valor<input id="mV" type="number" inputmode="numeric" placeholder="$"></label>
+      <label class="f">¿Para qué mes?<input id="mM" type="month" value="${perToMonth(perAdd(P0,6))}"></label>
     </div>
-    <div class="card" style="border-left:4px solid var(--fixed-blue);">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <div style="font-size:14px;font-weight:600;color:var(--fixed-blue);"><i class="ti ti-pin"></i> Desembolsos Efectuados en Fijos</div>
-        <div style="font-size:15px;font-weight:700;font-variant-numeric:tabular-nums; color:var(--fixed-blue);">${COP(tAbonadoFijos())}</div>
-      </div>
-      <div id="fixed_abonos_target"></div>
+    <button class="btn-action" style="margin-top:12px;background:var(--saving-purple)" onclick="addMeta()"><i class="ti ti-plus"></i> Crear meta</button></div>
+  ${act.length?act.map(m=>{const x=metaInfo(m),id=esc(m.id);return `<div class="card" style="border-left:4px solid var(--saving-purple)">
+    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+      <div><div style="font-weight:600">${esc(m.nombre)}</div><div class="sub">${COP(m.valor)} para ${perNom(m.mes_objetivo)}</div></div>
+      <div style="text-align:right">${x.falta===0?'<span class="badge" style="background:rgba(16,185,129,.15);color:var(--money-green)">¡Completa!</span>':
+        x.k>0?`<b class="num" style="color:var(--saving-purple)">${COP(x.mensual)}/mes</b><div class="sub">${x.k} ${x.k===1?'mes':'meses'} restantes</div>`:
+        `<span class="badge" style="background:rgba(239,68,68,.15);color:var(--expense-red)">${x.k===0?'Se paga este mes':'Fecha ya pasó'}</span>`}</div>
     </div>
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <div style="font-size:15px;font-weight:600;"><i class="ti ti-shopping-cart" style="color:var(--expense-red);"></i> Bolsa de Gastos Variables Directos</div>
-        <div style="font-size:15px;font-weight:700;color:var(--expense-red);font-variant-numeric:tabular-nums;">${COP(tV())}</div>
-      </div>
-      <div id="variable_rows_target"></div>
-    </div>`;
-
-  const targetF = document.getElementById('fixed_abonos_target');
-  if(db_abonos_fijos.length === 0) {
-    targetF.innerHTML = `<p style="color:var(--text-muted);font-size:12px;margin:0;">No se han inyectado abonos a deudas fijas esta quincena.</p>`;
-  } else {
-    targetF.innerHTML = db_abonos_fijos.map(a => {
-      const ref = db_config_fijos.find(f => f.id === a.id_gasto_fijo);
-      return `<div class="row-item"><span style="font-size:13px;"><i class="ti ti-check-checkbox" style="color:var(--money-green);"></i> ${ref?ref.name:'Obligación'}</span><span style="font-weight:600;color:var(--fixed-blue); font-size:13px;">-${COP(a.monto_abonado)}</span></div>`;
-    }).join('');
-  }
-
-  const targetV = document.getElementById('variable_rows_target');
-  if(db_variables.length === 0) {
-    targetV.innerHTML = `<p style="text-align:center;color:var(--text-muted);padding:1rem 0;margin:0;font-size:13px;">Sin gastos variables anotados.</p>`;
-  } else {
-    targetV.innerHTML = db_variables.map(v => `
-      <div class="row-item">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <i class="ti ${CICO[v.categoria]||'ti-package'}" style="color:var(--text-muted); font-size:16px;"></i>
-          <div>
-            <div style="font-size:14px;font-weight:600;">${v.descripcion}</div>
-            <span class="badge" style="background:var(--bg-input);color:var(--text-muted); padding: 1px 6px; font-size: 10px;">${v.categoria}</span>
-          </div>
-        </div>
-        <div style="display:flex;align-items:center;gap:12px;"><span style="font-weight:700;color:var(--expense-red);font-variant-numeric:tabular-nums;">-${COP(v.monto)}</span><button class="btn-del" onclick="rmE('${v.id}')"><i class="ti ti-trash"></i></button></div>
-      </div>`).join('');
-  }
+    <div class="pbar"><div class="pbar-f" style="width:${x.pct}%;background:var(--saving-purple)"></div></div>
+    <div class="sub" style="margin-top:4px">Ahorrado ${COP(x.ah)} (${x.pct}%) · falta ${COP(x.falta)}</div>
+    <div class="payrow"><input id="ma_${id}" class="parc" type="number" inputmode="numeric" placeholder="${Math.round(x.mensual)||'Monto'}" aria-label="Monto a guardar">
+      <span class="sub">guardado en:</span>${Object.keys(MEDIOS).map(k=>`<button class="mbtn" title="Guardar en ${MEDIOS[k].n}" onclick="abonarMeta('${id}','${k}',${Math.round(x.mensual)})">${svgM(k,24)}</button>`).join('')}
+      <span style="margin-left:auto;display:flex;gap:6px"><button class="btn-ghost" onclick="cumplirMeta('${id}')"><i class="ti ti-check"></i> Ya la pagué</button>
+      <button class="btn-del" aria-label="Eliminar meta" onclick="rmMeta('${id}')"><i class="ti ti-trash"></i></button></span></div>
+  </div>`}).join(''):'<div class="card"><p class="empty">Sin metas. Crea una arriba.</p></div>'}
+  <div class="card" style="border-left:4px solid var(--money-green)"><h3><i class="ti ti-shield-checkered" style="color:var(--money-green)"></i> Fondo de emergencia</h3>
+    <p class="sub" style="margin:0 0 10px">Lo ideal: entre ${COP(ref*3)} (3 meses) y ${COP(ref*6)} (6 meses). ${meses>=3?'<b class="pos">✓ ¡Estás blindado!</b>':`Te faltan ${COP(Math.max(0,ref*3-fondo))} para el mínimo.`}</p>
+    <div class="form-row"><input id="sA" type="number" inputmode="numeric" placeholder="¿Cuánto guardas hoy? $"></div>
+    <div class="sub" style="margin:12px 0 6px">¿Dónde lo guardas?</div>${picker('aho')}
+    <button class="btn-action" style="margin-top:12px;background:var(--money-green)" onclick="depS()"><i class="ti ti-pig-money"></i> Guardar</button>
+    ${logFondo.length?`<div style="margin-top:14px">${logFondo.map(a=>`<div class="row-item"><span style="display:flex;align-items:center;gap:8px;font-size:13px">${svgM(a.medio,22)} ${perNom(a.mes_periodo)}</span>
+      <span style="display:flex;gap:8px;align-items:center"><b class="num" style="color:var(--saving-purple)">+${COP(a.monto)}</b><button class="btn-del" aria-label="Eliminar" onclick="rmAho('${esc(a.id)}')"><i class="ti ti-trash"></i></button></span></div>`).join('')}</div>`:''}
+  </div>
+  ${hechas.length?`<div class="card"><h3 class="sub"><i class="ti ti-circle-check"></i> Metas cumplidas</h3>${hechas.map(m=>kv(esc(m.nombre)+' · '+perNom(m.mes_objetivo),`${COP(m.valor)} <button class="btn-del" aria-label="Eliminar" onclick="rmMeta('${esc(m.id)}')"><i class="ti ti-trash"></i></button>`)).join('')}</div>`:''}`;
 }
-
-async function addE() {
-  const d = document.getElementById('eD').value.trim();
-  const c = document.getElementById('eC').value;
-  const a = parseInt(document.getElementById('eA').value);
-  if(!d || !a || a <= 0) return;
-  await supabase.from('gastos_variables').insert([{ monto: a, descripcion: d, categoria: c, mes_periodo: getPeriodo() }]);
-  await fetchData();
+async function addMeta(){
+  const n=val('mN'),v=N(val('mV')),m=monthToPer(val('mM'));
+  if(!n||v<=0||!m) return toast('Escribe qué es, el valor y el mes',true);
+  await q(sb.from('metas').insert([{nombre:n,valor:v,mes_objetivo:m}]));toast('Meta creada');fetchData();
 }
-
-async function rmE(id) {
-  await supabase.from('gastos_variables').delete().eq('id', id);
-  await fetchData();
+async function abonarMeta(id,medio,sug){
+  const v=N($('ma_'+id)?.value)||sug;if(v<=0) return toast('Escribe cuánto guardaste',true);
+  await q(sb.from('ahorros').insert([{monto:v,mes_periodo:P0,medio,meta_id:id}]));toast(`✓ ${COP(v)} guardados en ${MEDIOS[medio].n}`);fetchData();
 }
+async function cumplirMeta(id){if(!confirm('¿Marcar esta meta como pagada?'))return;await q(sb.from('metas').update({cumplida:true}).eq('id',id));fetchData()}
+async function rmMeta(id){if(!confirm('¿Eliminar esta meta? Lo ahorrado queda en el fondo general.'))return;await q(sb.from('metas').delete().eq('id',id));fetchData()}
+async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);await q(sb.from('ahorros').insert([{monto:v,mes_periodo:PM(),medio:PICK.aho}]));toast('Guardado en el fondo');fetchData()}
+async function rmAho(id){if(!confirm('¿Eliminar este aporte?'))return;await q(sb.from('ahorros').delete().eq('id',id));fetchData()}
 
-// ================= PANEL: OBLIGACIONES FIJAS =================
-function renderFixed() {
-  const inc = tI();
-  document.getElementById('panel-fixed').innerHTML = `
-    <div style="background:rgba(59,130,246,0.1); border:1px solid var(--fixed-blue); border-radius:12px; padding:12px; margin-bottom:16px;">
-      <p style="font-size:13px; color:var(--text-main); margin:0; line-height:1.5;">
-        <i class="ti ti-info-circle-filled" style="color:var(--fixed-blue);"></i> Control de Compromisos: Los gastos fijos se configuran una sola vez y no alteran tu flujo de caja real hasta que metas un <strong>abono específico</strong> en la quincena correspondiente.
-      </p>
-    </div>
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;"><i class="ti ti-circle-plus" style="color:var(--fixed-blue);"></i> Vincular Nueva Obligación Fija Permanente</div>
-      <div class="form-row">
-        <input id="fN" placeholder="Ej. Arriendo, Internet, Plan Móvil..." style="flex:2;" />
-        <select id="fC">${CATS.map(c=>`<option value="${c}">${c}</option>`).join('')}</select>
-        <input id="fA" type="number" placeholder="Monto Mensual Fijo $" />
-        <button class="btn-action" style="background:var(--fixed-blue);" onclick="addF()"><i class="ti ti-plus"></i> Enlazar</button>
-      </div>
-    </div>
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
-        <div style="font-size:15px;font-weight:600;"><i class="ti ti-lock"></i> Presupuesto Comprometido Mensual</div>
-        <div style="font-size:16px;font-weight:700;color:var(--fixed-blue);font-variant-numeric:tabular-nums;">${COP(tF())}/mes</div>
-      </div>
-      <div id="fixed_configs_target"></div>
-    </div>`;
-
-  const target = document.getElementById('fixed_configs_target');
-  if(db_config_fijos.length === 0) {
-    target.innerHTML = `<p style="text-align:center; color:var(--text-muted); font-size:13px;">Aún no has enlazado responsabilidades fijas en el sistema.</p>`;
-  } else {
-    target.innerHTML = db_config_fijos.map(f => {
-      const hechos = db_abonos_fijos.filter(a => a.id_gasto_fijo === f.id);
-      const abonado = hechos.reduce((s,a) => s + Number(a.monto_abonado), 0);
-      const restante = Math.max(0, Number(f.amount) - abonado);
-
-      return `
-        <div style="background:var(--bg-input); border-radius:12px; padding:14px; margin-bottom:12px; border:1px solid ${restante===0?'var(--money-green)':'var(--border-color)'};">
-          <div style="display:flex; justify-content:space-between; align-items:start;">
-            <div>
-              <div style="font-size:14px; font-weight:600;"><i class="ti ${CICO[f.category]||'ti-package'}" style="margin-right:4px;"></i> ${f.name}</div>
-              <span class="badge" style="background:rgba(59,130,246,0.1);color:var(--fixed-blue); font-size:9px; padding:1px 6px; margin-top:4px;">${f.category}</span>
-            </div>
-            <div style="text-align:right;">
-              <div style="font-size:13px; font-weight:700;">Meta: ${COP(f.amount)}</div>
-              <div style="font-size:11px; color:var(--money-green);">Faltante: ${COP(restante)}</div>
-            </div>
-          </div>
-          <div style="display:flex; gap:8px; align-items:center; margin-top:10px; padding-top:10px; border-top:1px dashed var(--border-color);">
-            <input id="abo_val_${f.id}" type="number" placeholder="Abonar quincena $" style="background:var(--bg-main); border:1px solid var(--border-color); color:#fff; padding:6px 10px; border-radius:6px; font-size:12px; flex:1;" />
-            <button onclick="addAbonoFijo('${f.id}')" style="background:var(--fixed-blue); border:none; color:white; padding:6px 12px; border-radius:6px; cursor:pointer; font-size:12px; font-weight:600;">Procesar</button>
-            <button class="btn-del" onclick="rmF('${f.id}')"><i class="ti ti-trash"></i></button>
-          </div>
-        </div>`;
-    }).join('');
-  }
-}
-
-async function addF() {
-  const n = document.getElementById('fN').value.trim();
-  const c = document.getElementById('fC').value;
-  const a = parseInt(document.getElementById('fA').value);
-  if(!n || !a || a <= 0) return;
-  await supabase.from('config_fijos').insert([{ name: n, amount: a, category: c }]);
-  await fetchData();
-}
-
-async function rmF(id) {
-  if(confirm("¿Deseas desvincular esta obligación? Se borrarán sus registros.")) {
-    await supabase.from('config_fijos').delete().eq('id', id);
-    await fetchData();
-  }
-}
-
-async function addAbonoFijo(idGastoFijo) {
-  const input = document.getElementById(`abo_val_${idGastoFijo}`);
-  const m = parseInt(input.value);
-  if(!m || m <= 0) return;
-  await supabase.from('abonos_fijos').insert([{ id_gasto_fijo: idGastoFijo, monto_abonado: m, mes_periodo: getPeriodo() }]);
-  input.value = '';
-  await fetchData();
-}
-
-// ================= PANEL: MÓDULO DE AHORROS PRO (YA HABILITADO) =================
-function renderSavings() {
-  const totalHistorico = tAhorroHistorico();
-  const aporteEsteMes = tAhorroMesActual();
-  const gastosReferencia = tE() || tF() || 1200000; 
-  
-  const ef3 = gastosReferencia * 3;
-  const ef6 = gastosReferencia * 6;
-  const mesesRespaldo = totalHistorico > 0 ? (totalHistorico / gastosReferencia).toFixed(1) : '0.0';
-
-  document.getElementById('panel-savings').innerHTML = `
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-bottom:1.5rem;">
-      ${mc('Ahorro Histórico Nube', COP(totalHistorico), cP(), '<i class="ti ti-piggy-bank"></i> Total acumulado')}
-      ${mc(`Aporte en ${MO[M]}`, COP(aporteEsteMes), cG(), '<i class="ti ti-circle-plus"></i> Indexado al período')}
-    </div>
-
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:10px;"><i class="ti ti-coins" style="color:var(--money-green);"></i> Guardar capital en el Marrano Cloud</div>
-      <div class="form-row">
-        <input id="sA" type="number" placeholder="¿Cuánto vas a guardar o transferir hoy? $" style="flex:2;" />
-        <button class="btn-action" style="background:var(--saving-purple);" onclick="depS()"><i class="ti ti-lock-square-rounded"></i> Cargar al Fondo</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;"><i class="ti ti-history"></i> Log de Transacciones de Fondos</div>
-      <div id="savings_log_target"></div>
-    </div>
-
-    <div class="card" style="border-left:4px solid var(--accent-gold);">
-      <div style="font-size:15px;font-weight:600;margin-bottom:8px;color:var(--accent-gold);"><i class="ti ti-shield-checkered"></i> Tu Colchón de Emergencias (Escudo Financiero)</div>
-      <p style="font-size:13px;color:var(--text-muted);margin:0 0 12px;line-height:1.5;">La regla de oro técnica dicta mantener entre 3 y 6 meses de tus egresos base quietos por si surgen imprevistos mecánicos pesados o eventualidades laborales.</p>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px;">
-        <div class="mcard"><div style="font-size:11px;color:var(--accent-gold);font-weight:600;margin-bottom:4px;">Mínimo Técnico (3 Meses)</div><div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;">${COP(ef3)}</div></div>
-        <div class="mcard"><div style="font-size:11px;color:var(--accent-gold);font-weight:600;margin-bottom:4px;">Nivel Pro Real (6 Meses)</div><div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;">${COP(ef6)}</div></div>
-      </div>
-      <div style="padding:12px;background:var(--bg-input);border-radius:10px;font-size:13px;">
-        Tu fondo de reserva actual respalda aproximadamente <strong>${mesesRespaldo} meses</strong> de tus gastos normales de vida. 
-        ${parseFloat(mesesRespaldo) >= 3 ? `<span style="color:var(--money-green); font-weight:600;">✓ ¡Estás blindado!</span>` : `<span style="color:var(--accent-gold);">Te faltan ${COP(Math.max(0, Math.round(ef3 - totalHistorico)))} para alcanzar el blindaje mínimo.</span>`}
-      </div>
-    </div>`;
-
-  const logTarget = document.getElementById('savings_log_target');
-  const registrosMes = db_ahorros.filter(a => a.mes_periodo === getPeriodo());
-  if(registrosMes.length === 0) {
-    logTarget.innerHTML = `<p style="color:var(--text-muted); font-size:13px; margin:0;">No se registran aportes de ahorro durante este mes todavía.</p>`;
-  } else {
-    logTarget.innerHTML = registrosMes.map(a => `
-      <div class="row-item">
-        <span style="font-size:13px;"><i class="ti ti-arrow-bar-to-down" style="color:var(--saving-purple);"></i> Depósito Seguro</span>
-        <div style="display:flex; align-items:center; gap:12px;">
-          <span style="font-weight:700; color:var(--saving-purple); font-size:13px;">+${COP(a.monto)}</span>
-          <button class="btn-del" onclick="rmSavings('${a.id}')"><i class="ti ti-trash"></i></button>
-        </div>
-      </div>`).join('');
-  }
-}
-
-async function depS() {
-  const val = parseInt(document.getElementById('sA').value);
-  if(!val || val <= 0) return;
-  await supabase.from('ahorros').insert([{ monto: val, mes_periodo: getPeriodo() }]);
-  await fetchData();
-}
-
-async function rmSavings(id) {
-  await supabase.from('ahorros').delete().eq('id', id);
-  await fetchData();
-}
-
-// ================= PANEL: CONSEJOS PREMIUM (REGLA 50/30/20) =================
-function renderTips() {
-  const inc = tI();
-  const idealFijos = Math.round(inc * 0.5);
-  const idealGustos = Math.round(inc * 0.3);
-  const idealAhorro = Math.round(inc * 0.2);
-
-  const tips = [
-    {i:'ti-stairs',t:'Abona a Capital al Banco',c:cR(),b:`Las cuotas de créditos bancarios tienen intereses pesados al inicio. Si un mes te entra un dinero extra, haz un "Abono a Capital con reducción de tiempo". Eso tumba los intereses futuros de raíz y te ahorra millones.`},
-    {i:'ti-player-play-filled',t:'Regla de "Págate a ti primero"',c:cG(),b:'No ahorres lo que te sobra al final de la quincena, porque el sistema está diseñado para que nunca te sobre. Apenas entre el sueldo, desvía el 10% o 20% al fondo de ahorro inmediatamente y acomoda tu vida al saldo restante.'},
-    {i:'ti-scooter',t:'Fondo de Mantenimiento para la Moto',c:cB(),b:'Gastar en gasolina es fijo, pero los desgastes mecánicos invisibles (kit de arrastre, llantas, pastillas) te desbalancean si llegan de golpe. Guardar un micro-monto mensual en un sobre evitará romper tus tarjetas.'},
-    {i:'ti-alert-octagon',t:'Identifica y frena los Gastos Hormiga',c:cA(),b:'El café diario en la calle, suscripciones que no abres o domicilios pequeños parecen inofensivos, pero al sumarlos representan fugas silenciosas que superan el 15% de tus capacidades de capital.'}
-  ];
-
-  document.getElementById('panel-tips').innerHTML = `
-    <div style="margin-bottom:1.5rem;">
-      <h2 style="font-size:17px;font-weight:600;margin:0 0 4px;"><i class="ti ti-comet" style="color:var(--accent-gold);"></i> Estrategias Avanzadas de Optimización</h2>
-      <p style="font-size:13px;color:var(--text-muted);margin:0;">Hábitos lógicos aplicados para el crecimiento patrimonial.</p>
-    </div>
-
-    ${inc > 0 ? `
-    <div class="card" style="margin-bottom:20px; border: 1px dashed var(--accent-gold);">
-      <div style="font-size:15px;font-weight:600;margin-bottom:12px;"><i class="ti ti-adjustments-horizontal" style="color:var(--accent-gold);"></i> Distribución Óptima Basada en tus Ingresos (${COP(inc)})</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;">
-        <div class="mcard">
-          <div style="font-size:11px;color:var(--fixed-blue);font-weight:600;margin-bottom:4px;text-transform:uppercase;">50% Necesidades Fijas</div>
-          <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;">${COP(idealFijos)}</div>
-          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Para arriendo, moto, banco y servicios esenciales.</div>
-        </div>
-        <div class="mcard">
-          <div style="font-size:11px;color:var(--accent-gold);font-weight:600;margin-bottom:4px;text-transform:uppercase;">30% Deseos y Flexibles</div>
-          <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;">${COP(idealGustos)}</div>
-          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Salidas, ocio, ropa y lujos personales.</div>
-        </div>
-        <div class="mcard">
-          <div style="font-size:11px;color:var(--money-green);font-weight:600;margin-bottom:4px;text-transform:uppercase;">20% Inversión y Futuro</div>
-          <div style="font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;">${COP(idealAhorro)}</div>
-          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Tu colchón base y proyectos a mediano plazo.</div>
-        </div>
-      </div>
-    </div>` : ''}
-
-    ${tips.map(t=>`
-      <div class="tip-card" style="border-left-color:${t.c};">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
-          <i class="ti ${t.i}" style="font-size:18px;color:${t.c};"></i>
-          <div style="font-size:14px;font-weight:600;">${t.t}</div>
-        </div>
-        <p style="font-size:13px;color:var(--text-muted);margin:0;line-height:1.6;">${t.b}</p>
-      </div>`).join('')}`;
-}
-
-// ================= NAVEGACIÓN ENTRE PERIODOS MENSUALES =================
-function setupMonthNavigation() {
-  document.getElementById('prevBtn').addEventListener('click', async () => { M--; if(M < 0){ M = 11; Y--; } await fetchData(); });
-  document.getElementById('nextBtn').addEventListener('click', async () => { M++; if(M > 11){ M = 0; Y++; } await fetchData(); });
-}
-
-function setupTabs() {
-  document.querySelectorAll('.tab-btn').forEach(b => {
-    b.addEventListener('click', () => {
-      currentTab = b.dataset.tab;
-      document.querySelectorAll('.tab-btn').forEach(x => { x.classList.remove('active'); x.setAttribute('aria-selected','false'); });
-      b.classList.add('active');
-      b.setAttribute('aria-selected','true');
-      
-      document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-      const cp = document.getElementById(`panel-${currentTab}`);
-      if (cp) cp.classList.add('active');
-      render();
+// =================== PROYECCIÓN 12 MESES ===================
+function rProy(){
+  let h=`<table><thead><tr><th>Mes</th><th>Ingreso esp.</th><th>Fijos y cuotas</th><th>Ahorro metas</th><th>Colchón</th><th>Variable</th><th>Eventos</th></tr></thead><tbody>`;
+  for(let i=0;i<12;i++){
+    const p=perAdd(P0,i),pl=plan(p),ev=[];
+    METAS.filter(m=>!m.cumplida&&m.mes_objetivo===p).forEach(m=>ev.push(`<i class="ti ti-calendar-event" style="color:var(--accent-gold)"></i> Pagar ${esc(m.nombre)} ${COP(m.valor)}`));
+    FIJOS.filter(f=>f.cuotas_total&&f.inicio_periodo&&f.activo!==false).forEach(f=>{
+      if(f.inicio_periodo===p) ev.push(`Empieza ${esc(f.name)}`);
+      if(perAdd(f.inicio_periodo,f.cuotas_total-1)===p) ev.push(`<i class="ti ti-flag" style="color:var(--money-green)"></i> Última cuota ${esc(f.name)}`);
     });
-  });
+    h+=`<tr><td>${perNom(p)}</td><td>${COP(pl.ing)}</td><td>${COP(pl.fij)}</td><td>${COP(pl.met)}</td><td>${COP(pl.col)}</td><td class="${pl.vari<0?'neg':'pos'}"><b>${COP(pl.vari)}</b></td><td>${ev.join('<br>')}</td></tr>`;
+  }
+  const cred=FIJOS.filter(f=>f.cuotas_total&&f.inicio_periodo);
+  $('panel-proy').innerHTML=`
+  ${N(AJ.ingreso_esperado)?'':'<div class="info">Escribe tu sueldo esperado en <b>Ajustes</b> para que la proyección tenga sentido.</div>'}
+  <div class="card"><h3><i class="ti ti-calendar-stats" style="color:var(--accent-gold)"></i> Próximos 12 meses</h3><div class="tbl">${h}</tbody></table></div></div>
+  ${cred.length?`<div class="card"><h3><i class="ti ti-school" style="color:var(--fixed-blue)"></i> Créditos y cuotas</h3>${cred.map(f=>{
+    const pag=Math.min(f.cuotas_total,Math.max(0,perDiff(f.inicio_periodo,P0)+(restanteDe(f)===0&&activo(f,P0)?1:0)));
+    const pct=Math.round(pag/f.cuotas_total*100);
+    return `<div style="margin-bottom:14px"><div style="display:flex;justify-content:space-between;font-size:14px"><b>${esc(f.name)}</b><span class="sub">${pag} de ${f.cuotas_total} cuotas</span></div>
+      <div class="pbar"><div class="pbar-f" style="width:${pct}%;background:var(--fixed-blue)"></div></div>
+      ${kv('Total',COP(N(f.amount)*f.cuotas_total))}${kv('Falta por pagar',COP(N(f.amount)*(f.cuotas_total-pag)))}${kv('Última cuota',perNom(perAdd(f.inicio_periodo,f.cuotas_total-1)))}</div>`}).join('')}</div>`:''}`;
 }
 
-document.addEventListener('DOMContentLoaded', init);
+// =================== AJUSTES ===================
+function rAjustes(){
+  $('panel-ajustes').innerHTML=`
+  <div class="card"><h3><i class="ti ti-adjustments"></i> Tus números base</h3>
+    <div class="form-row">
+      <label class="f">Sueldo neto mensual<input id="aI" type="number" inputmode="numeric" value="${N(AJ.ingreso_esperado)||''}"></label>
+      <label class="f">Ingresos extra promedio<input id="aE" type="number" inputmode="numeric" value="${N(AJ.extra_esperado)||''}"></label>
+      <label class="f">Colchón de imprevistos (%)<input id="aC" type="number" inputmode="decimal" min="0" max="50" value="${N(AJ.colchon_pct)}"></label>
+      <label class="f">Avisarme con (días de anticipación)<input id="aD" type="number" min="0" max="15" inputmode="numeric" value="${N(AJ.dias_aviso)}"></label>
+    </div>
+    <div class="sub" style="margin:12px 0 6px">Medio que se selecciona por defecto</div>${picker('def')}
+    <button class="btn-action" style="margin-top:12px" onclick="saveAj()"><i class="ti ti-device-floppy"></i> Guardar</button></div>
+  <div class="card"><h3><i class="ti ti-brand-telegram" style="color:#29a9eb"></i> Notificaciones</h3>
+    <p class="sub" style="margin:0;line-height:1.6">Cada mañana (8 a. m.) el servidor revisa tus fijos sin pagar que vencen en ${N(AJ.dias_aviso)} días o menos y te escribe por Telegram y correo.
+    En Telegram toca el banco con el que pagaste y queda registrado aquí al instante. Comandos del bot:
+    <br><code>/pendientes</code> lo que falta por pagar · <code>/gasto 25000 nequi almuerzo</code> · <code>/ingreso 1800000 bancolombia sueldo</code> · <code>/resumen</code></p></div>
+  <div class="card"><h3><i class="ti ti-user"></i> Sesión</h3><button class="btn-ghost" onclick="sb.auth.signOut()"><i class="ti ti-logout"></i> Cerrar sesión</button></div>`;
+}
+async function saveAj(){
+  await q(sb.from('ajustes').upsert({id:1,ingreso_esperado:N(val('aI')),extra_esperado:N(val('aE')),colchon_pct:N(val('aC')),dias_aviso:parseInt(val('aD'))||0,medio_default:PICK.def}));
+  toast('Ajustes guardados');fetchData();
+}
+
+// =================== MODO "CONFIRMAR PAGO" DESDE EL CORREO ===================
+async function modoEnlaceCorreo(){
+  $('paylink').hidden=false;
+  const body={f:QS.get('pagar'),p:QS.get('p'),m:QS.get('m'),t:QS.get('t')};
+  const llamar=async extra=>{
+    const r=await fetch(FN+'/pagar',{method:'POST',headers:{'Content-Type':'application/json',apikey:SB_KEY,Authorization:'Bearer '+SB_KEY},body:JSON.stringify({...body,...extra})});
+    return r.json().catch(()=>({ok:false,error:'Respuesta inválida'}));
+  };
+  const card=$('paycard'),volver=`<a class="btn-ghost" style="text-decoration:none;margin-top:12px" href="${location.pathname}">Abrir MiBilletón</a>`;
+  const info=await llamar({});
+  if(!info.ok){card.innerHTML=`<h3><i class="ti ti-alert-triangle" style="color:var(--expense-red)"></i> Enlace no válido</h3><p class="sub">${esc(info.error||'')}</p>${volver}`;return}
+  if(info.restante<=0){card.innerHTML=`<h3><i class="ti ti-circle-check" style="color:var(--money-green)"></i> ${esc(info.nombre)} ya estaba pagado</h3>${volver}`;return}
+  card.innerHTML=`<h3>${svgM(body.m,28)} Confirmar pago</h3>
+    <p style="margin:0 0 4px"><b>${esc(info.nombre)}</b> — ${perNom(body.p)}</p>
+    <p class="big num pos" style="margin:6px 0">${COP(info.restante)}</p>
+    <p class="sub">Pagado con <b>${esc(MEDIOS[body.m]?.n||body.m)}</b></p>
+    <button id="okPago" class="btn-action" style="width:100%;justify-content:center;margin-top:8px"><i class="ti ti-check"></i> Sí, ya lo pagué</button>${volver}`;
+  $('okPago').onclick=async()=>{
+    $('okPago').disabled=true;
+    const r=await llamar({confirmar:true});
+    card.innerHTML=r.ok?`<h3><i class="ti ti-circle-check" style="color:var(--money-green)"></i> ¡Listo! ${esc(r.nombre||'')} quedó ${r.estado==='ya_pagado'?'(ya estaba) ':''}pagado</h3>${volver}`
+      :`<h3><i class="ti ti-alert-triangle" style="color:var(--expense-red)"></i> No se pudo registrar</h3><p class="sub">${esc(r.error||r.estado||'')}</p>${volver}`;
+  };
+}
 </script>
+</body>
+</html>
