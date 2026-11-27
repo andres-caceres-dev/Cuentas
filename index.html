@@ -161,7 +161,7 @@ const MOc=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','di
 const CATS=['Alimentación','Transporte','Vivienda','Salud','Educación','Entretenimiento','Ropa','Tecnología','Servicios','Deudas','Otros'];
 const CICO={'Alimentación':'ti-soup','Transporte':'ti-motorbike','Vivienda':'ti-home-2','Salud':'ti-heart-handshake','Educación':'ti-book-2','Entretenimiento':'ti-device-gamepad-2','Ropa':'ti-shirt','Tecnología':'ti-device-laptop','Servicios':'ti-bolt','Deudas':'ti-building-bank','Otros':'ti-package'};
 const CC=['#10b981','#3b82f6','#ef4444','#f59e0b','#8b5cf6','#ec4899','#14b8a6','#6366f1','#a855f7','#f43f5e'];
-const ORIGEN={app:['ti-device-mobile','app'],telegram:['ti-brand-telegram','Telegram'],email:['ti-mail','correo']};
+const ORIGEN={app:['ti-device-mobile','app'],telegram:['ti-brand-telegram','Telegram'],email:['ti-mail','correo'],widget:['ti-layout-grid','widget del celular']};
 
 // Íconos de medios de pago (insignias con los colores de cada entidad).
 // Si quieres los logos oficiales, cambia "g" por <image href="img/nequi.png" .../>.
@@ -220,6 +220,8 @@ const cuotaTxt=(f,p)=>f.cuotas_total&&f.inicio_periodo?`Cuota ${perDiff(f.inicio
 const abonosDe=f=>ABONOS.filter(a=>String(a.id_gasto_fijo)===String(f.id));
 const pagadoDe=f=>abonosDe(f).reduce((s,a)=>s+N(a.monto_abonado),0);
 const restanteDe=f=>Math.max(0,N(f.amount)-pagadoDe(f));
+const avisoDe=f=>f.dias_aviso??N(AJ.dias_aviso);   // días antes de avisar: el del gasto o el general
+const intOrNull=v=>v===''?null:(Number.isFinite(parseInt(v))?parseInt(v):null);
 
 // Metas: cuánto ahorrar al mes desde hoy hasta el mes del pago
 function metaInfo(m){
@@ -247,13 +249,13 @@ const tAhorro=()=>AHO.filter(a=>!a.meta_id).reduce((s,a)=>s+N(a.monto),0);
 function estado(f,p,rest){
   if(rest===0) return{t:'Pagado',c:'var(--money-green)'};
   if(p<P0) return{t:'No se pagó',c:'var(--expense-red)'};
-  if(p>P0) return{t:f.dia_pago?'Día '+f.dia_pago:'Pendiente',c:'var(--text-muted)'};
+  if(p>P0) return{t:f.dia_pago?'Hasta el '+f.dia_pago:'Pendiente',c:'var(--text-muted)'};
   if(!f.dia_pago) return{t:'Pendiente',c:'var(--text-muted)'};
   const d=Math.min(f.dia_pago,diasMes(p))-HOY.getDate();
   if(d<0) return{t:`Vencido hace ${-d} día${d===-1?'':'s'}`,c:'var(--expense-red)'};
-  if(d===0) return{t:'Vence hoy',c:'var(--accent-gold)'};
-  if(d<=N(AJ.dias_aviso)) return{t:`Vence en ${d} día${d===1?'':'s'}`,c:'var(--accent-gold)'};
-  return{t:'Día '+f.dia_pago,c:'var(--text-muted)'};
+  if(d===0) return{t:'Hoy es el último día',c:'var(--accent-gold)'};
+  if(d<=avisoDe(f)) return{t:`Vence en ${d} día${d===1?'':'s'}`,c:'var(--accent-gold)'};
+  return{t:'Hasta el '+f.dia_pago,c:'var(--text-muted)'};
 }
 
 // =================== ARRANQUE ===================
@@ -348,7 +350,8 @@ function pick(key,k,btn){
 
 // =================== TARJETA DE UN FIJO ===================
 function fijoCard(f){
-  const p=PM(),pag=pagadoDe(f),rest=Math.max(0,N(f.amount)-pag),st=estado(f,p,rest),id=esc(f.id);
+  const p=PM(),ap=activo(f,p),pag=pagadoDe(f),rest=ap?Math.max(0,N(f.amount)-pag):-1,id=esc(f.id);
+  const st=ap?estado(f,p,rest):{t:'No aplica este mes',c:'var(--text-muted)'};
   const abs=abonosDe(f);
   const lista=abs.map(a=>`<div class="row-item" style="padding:6px 0">
       <span class="sub" style="display:flex;align-items:center;gap:6px">${svgM(a.medio,18)} ${esc(MEDIOS[a.medio]?.n||'Sin medio')}
@@ -359,7 +362,8 @@ function fijoCard(f){
       <label class="f">Nombre<input id="e_n" value="${esc(f.name)}"></label>
       <label class="f">Monto mensual<input id="e_a" type="number" inputmode="numeric" value="${N(f.amount)}"></label>
       <label class="f">Categoría<select id="e_c">${CATS.map(c=>`<option ${c===f.category?'selected':''}>${c}</option>`).join('')}</select></label>
-      <label class="f">Día de pago<input id="e_d" type="number" min="1" max="31" inputmode="numeric" value="${f.dia_pago??''}"></label>
+      <label class="f">Fecha límite (hasta el día…)<input id="e_d" type="number" min="1" max="31" inputmode="numeric" placeholder="Ej. 5" value="${f.dia_pago??''}"></label>
+      <label class="f">Avisarme estos días antes<input id="e_av" type="number" min="0" max="31" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}" value="${f.dias_aviso??''}"></label>
       <label class="f">Medio habitual<select id="e_m"><option value="">—</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===f.medio_pago?'selected':''}>${MEDIOS[k].n}</option>`).join('')}</select></label>
       <label class="f">Nº de cuotas (vacío = siempre)<input id="e_cu" type="number" min="1" inputmode="numeric" value="${f.cuotas_total??''}"></label>
       <label class="f">Primera cuota<input id="e_i" type="month" value="${perToMonth(f.inicio_periodo)}"></label>
@@ -374,7 +378,7 @@ function fijoCard(f){
       <div style="flex:1;min-width:0">
         <div class="fijo-n">${esc(f.name)} ${f.notificar===false?'<i class="ti ti-bell-off sub" title="Sin recordatorio"></i>':''}</div>
         <div class="sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
-          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${f.dia_pago?' · día '+f.dia_pago:' · <span style="color:var(--accent-gold)">sin día de pago</span>'}${cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
+          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${f.dia_pago?` · hasta el ${f.dia_pago} · <i class="ti ti-bell"></i> ${avisoDe(f)}d antes`:' · <span style="color:var(--accent-gold)">sin fecha límite</span>'}${ap&&cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
         </div>
       </div>
       <div style="text-align:right">
@@ -403,7 +407,7 @@ async function saveF(id){
   const cu=parseInt(val('e_cu'))||null,ini=monthToPer(val('e_i'));
   if(cu&&!ini) return toast('Si tiene cuotas, indica el mes de la primera cuota',true);
   if(!val('e_n')||N(val('e_a'))<=0) return toast('Escribe nombre y monto',true);
-  await q(sb.from('config_fijos').update({name:val('e_n'),amount:N(val('e_a')),category:val('e_c'),dia_pago:parseInt(val('e_d'))||null,
+  await q(sb.from('config_fijos').update({name:val('e_n'),amount:N(val('e_a')),category:val('e_c'),dia_pago:parseInt(val('e_d'))||null,dias_aviso:intOrNull(val('e_av')),
     medio_pago:val('e_m')||null,cuotas_total:cu,inicio_periodo:ini,notificar:$('e_no').checked}).eq('id',id));
   EDIT=null;toast('Guardado');fetchData();
 }
@@ -415,7 +419,7 @@ async function addF(){
   const n=val('fN'),a=N(val('fA')),cu=parseInt(val('fCu'))||null,ini=monthToPer(val('fIni'));
   if(!n||a<=0) return toast('Escribe nombre y monto',true);
   if(cu&&!ini) return toast('Si tiene cuotas, indica el mes de la primera cuota',true);
-  await q(sb.from('config_fijos').insert([{name:n,amount:a,category:val('fC'),dia_pago:parseInt(val('fD'))||null,medio_pago:PICK.fijo||null,cuotas_total:cu,inicio_periodo:ini,notificar:true}]));
+  await q(sb.from('config_fijos').insert([{name:n,amount:a,category:val('fC'),dia_pago:parseInt(val('fD'))||null,dias_aviso:intOrNull(val('fAv')),medio_pago:PICK.fijo||null,cuotas_total:cu,inicio_periodo:ini,notificar:true}]));
   toast('Gasto fijo agregado');fetchData();
 }
 
@@ -495,7 +499,8 @@ function rPagos(){
   const total=act.reduce((s,f)=>s+N(f.amount),0),pag=act.reduce((s,f)=>s+Math.min(N(f.amount),pagadoDe(f)),0);
   $('panel-pagos').innerHTML=`
   <div class="info"><i class="ti ti-bell-ringing" style="color:var(--fixed-blue)"></i> Toca el ícono del banco por donde pagaste y listo.
-    Si configuraste el bot, te llegará un recordatorio a <b>Telegram</b> y al <b>correo</b> ${N(AJ.dias_aviso)} días antes con los mismos botones: no tienes que entrar a la app.</div>
+    Ponle a cada gasto su <b>fecha límite</b> (ej. "hasta el 5"): desde unos días antes te llega un recordatorio diario a <b>Telegram</b> y al <b>correo</b> hasta que lo marques como pagado,
+    aquí, en el bot o en el widget del celular.</div>
   <div class="grid">${mc('Comprometido',COP(total),'var(--fixed-blue)')}${mc('Ya pagado',COP(pag),'var(--money-green)')}${mc('Falta',COP(total-pag),total-pag>0?'var(--accent-gold)':'var(--money-green)')}</div>
   <div class="card"><h3><i class="ti ti-list-check"></i> ${MO[M]} ${Y}</h3>
     ${act.length?act.map(fijoCard).join(''):'<p class="empty">No hay gastos fijos para este mes.</p>'}</div>
@@ -504,7 +509,8 @@ function rPagos(){
       <label class="f" style="flex:2">Nombre<input id="fN" placeholder="Arriendo, Internet, Maestría…"></label>
       <label class="f">Monto mensual<input id="fA" type="number" inputmode="numeric" placeholder="$"></label>
       <label class="f">Categoría<select id="fC">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
-      <label class="f">Día de pago<input id="fD" type="number" min="1" max="31" inputmode="numeric" placeholder="1-31"></label>
+      <label class="f">Fecha límite (hasta el día…)<input id="fD" type="number" min="1" max="31" inputmode="numeric" placeholder="Ej. 5"></label>
+      <label class="f">Avisarme estos días antes<input id="fAv" type="number" min="0" max="31" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}"></label>
     </div>
     <div class="form-row">
       <label class="f">Nº de cuotas (solo créditos)<input id="fCu" type="number" min="1" inputmode="numeric" placeholder="Vacío = todos los meses"></label>
@@ -653,7 +659,7 @@ function rAjustes(){
       <label class="f">Sueldo neto mensual<input id="aI" type="number" inputmode="numeric" value="${N(AJ.ingreso_esperado)||''}"></label>
       <label class="f">Ingresos extra promedio<input id="aE" type="number" inputmode="numeric" value="${N(AJ.extra_esperado)||''}"></label>
       <label class="f">Colchón de imprevistos (%)<input id="aC" type="number" inputmode="decimal" min="0" max="50" value="${N(AJ.colchon_pct)}"></label>
-      <label class="f">Avisarme con (días de anticipación)<input id="aD" type="number" min="0" max="15" inputmode="numeric" value="${N(AJ.dias_aviso)}"></label>
+      <label class="f">Avisar por defecto (días antes de la fecha límite)<input id="aD" type="number" min="0" max="15" inputmode="numeric" value="${N(AJ.dias_aviso)}"></label>
     </div>
     <div class="sub" style="margin:12px 0 6px">Medio que se selecciona por defecto</div>${picker('def')}
     <button class="btn-action" style="margin-top:12px" onclick="saveAj()"><i class="ti ti-device-floppy"></i> Guardar</button></div>
