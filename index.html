@@ -692,6 +692,12 @@ function rAjustes(){
     </ol>
     <button class="btn-action" onclick="descargarAtajos()"><i class="ti ti-download"></i> Descargar atajos</button>
     <p class="sub" style="margin:10px 0 0">Si agregas o quitas gastos fijos, vuelve a descargarlos e importarlos. El archivo lleva tu clave personal: no lo compartas.</p></div>
+  <div class="card"><h3><i class="ti ti-brand-apple"></i> Atajos en iPhone</h3>
+    <p class="sub" style="margin:0 0 10px">Al instalar un atajo de MiBilletón en la app <b>Atajos</b>, te pedirá esta clave. Es solo tuya: no la compartas.</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <code id="wk" style="background:var(--bg-input);padding:10px;border-radius:8px;font-size:12px;word-break:break-all;flex:1;min-width:0">${AJ.widget_key?'••••••••••••'+esc(String(AJ.widget_key).slice(-6)):'—'}</code>
+      <button class="btn-action" onclick="copiarClave()"><i class="ti ti-copy"></i> Copiar clave</button>
+    </div></div>
   <div class="card"><h3><i class="ti ti-user"></i> Sesión</h3><p class="sub" style="margin:0 0 10px">${esc(USER_EMAIL)}</p>
     <button class="btn-ghost" onclick="sb.auth.signOut()"><i class="ti ti-logout"></i> Cerrar sesión</button></div>`;
 }
@@ -700,6 +706,11 @@ async function saveAj(){
   if($('aM')){d.email_alertas=val('aM')||null;d.avisar_email=$('aEm').checked;d.avisar_telegram=$('aTg').checked}
   await q(sb.from('perfiles').update(d).eq('user_id',UID));
   toast('Ajustes guardados');fetchData();
+}
+
+async function copiarClave(){
+  try{await navigator.clipboard.writeText(AJ.widget_key);toast('Clave copiada ✓')}
+  catch(e){$('wk').textContent=AJ.widget_key;toast('Mantén presionada la clave para copiarla')}
 }
 
 // Archivo de importación para HTTP Shortcuts (formato verificado en su código fuente, versión 92)
