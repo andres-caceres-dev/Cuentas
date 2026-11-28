@@ -690,7 +690,11 @@ function rAjustes(){
       <li>En HTTP Shortcuts: menú <b>⋮</b> → <b>Import/Export</b> → <b>Import from file</b> → escoge el archivo descargado.</li>
       <li>Mantén presionado un atajo → <b>Place on Home Screen</b>.</li>
     </ol>
-    <button class="btn-action" onclick="descargarAtajos()"><i class="ti ti-download"></i> Descargar atajos</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button class="btn-action" onclick="descargarAtajos()"><i class="ti ti-download"></i> Descargar atajos</button>
+      <button class="btn-ghost" style="min-height:42px" onclick="probarClave()"><i class="ti ti-plug-connected"></i> Probar mi clave</button>
+    </div>
+    <p id="pruebaClave" class="sub" style="margin:10px 0 0;white-space:pre-line"></p>
     <p class="sub" style="margin:10px 0 0">Si agregas o quitas gastos fijos, vuelve a descargarlos e importarlos. El archivo lleva tu clave personal: no lo compartas.</p></div>
   <div class="card"><h3><i class="ti ti-brand-apple"></i> Atajos en iPhone</h3>
     <p class="sub" style="margin:0 0 10px">Al instalar un atajo de MiBilletón en la app <b>Atajos</b>, te pedirá esta clave. Es solo tuya: no la compartas.</p>
@@ -714,22 +718,44 @@ async function copiarClave(){
 }
 
 // Archivo de importación para HTTP Shortcuts (formato verificado en su código fuente, versión 92)
+// Prueba la clave contra el servidor (lo mismo que hacen los atajos)
+async function probarClave(){
+  const out=$('pruebaClave');out.textContent='Probando…';
+  try{
+    const r=await fetch(FN+'/widget',{headers:{'x-widget-key':AJ.widget_key}});
+    const t=await r.text();
+    out.innerHTML=r.ok?`<b class="pos">✓ Tu clave funciona.</b> El servidor respondió:\n${esc(t.split('\n')[0])}\n\nSi un atajo da 401, el problema está en el celular: borra los atajos y variables viejos de MiBilletón en HTTP Shortcuts y vuelve a importar.`
+      :`<b class="neg">✗ El servidor respondió ${r.status}.</b> ${esc(t)}`;
+  }catch(e){out.innerHTML=`<b class="neg">✗ No hubo respuesta del servidor.</b> ${esc(e.message)}`}
+}
+
+// IDs fijos (mismo texto → mismo UUID): al volver a importar se reemplazan en vez de duplicarse
+function uidFijo(s){
+  let h='';
+  for(const semilla of [0x811c9dc5,0x01000193,0x9e3779b9,0x85ebca6b]){
+    let x=semilla>>>0;
+    for(const ch of 'mibilleton:'+s){x^=ch.codePointAt(0);x=Math.imul(x,0x01000193)>>>0}
+    h+=x.toString(16).padStart(8,'0');
+  }
+  return `${h.slice(0,8)}-${h.slice(8,12)}-4${h.slice(13,16)}-${'89ab'[parseInt(h[16],16)&3]}${h.slice(17,20)}-${h.slice(20,32)}`;
+}
 function descargarAtajos(){
-  const id=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)), sel=(l,v)=>JSON.stringify({labels:l,values:v,multi_select:'false',separator:','});
+  const sel=(l,v)=>JSON.stringify({labels:l,values:v,multi_select:'false',separator:','});
   const nombres=[...new Set(FIJOS.filter(f=>f.activo!==false).map(f=>f.name))];
-  const ids={clave:id(),fijo:id(),medio:id(),monto:id(),desc:id(),cat:id()};
+  // Variables con prefijo mb_ para no chocar con variables viejas que tengas en HTTP Shortcuts
+  const ids={fijo:uidFijo('var:fijo'),medio:uidFijo('var:medio'),monto:uidFijo('var:monto'),desc:uidFijo('var:desc'),cat:uidFijo('var:cat')};
   const M=Object.keys(MEDIOS);
   const variables=[
-    {id:ids.clave,key:'clave',type:'constant',value:AJ.widget_key,isSecret:true},
-    ...(nombres.length?[{id:ids.fijo,key:'fijo',type:'select',title:'¿Qué pagaste?',jsonEncode:true,data:sel(nombres,nombres)}]:[]),
-    {id:ids.medio,key:'medio',type:'select',title:'¿Por dónde? (banco o efectivo)',jsonEncode:true,data:sel(M.map(k=>MEDIOS[k].n),M)},
-    {id:ids.monto,key:'monto',type:'number',title:'¿Cuánto? (solo números)',jsonEncode:true},
-    {id:ids.desc,key:'descripcion',type:'text',title:'¿En qué? (ej. Almuerzo)',jsonEncode:true},
-    {id:ids.cat,key:'categoria',type:'select',title:'¿Qué categoría?',jsonEncode:true,data:sel(CATS,CATS)}
+    ...(nombres.length?[{id:ids.fijo,key:'mb_fijo',type:'select',title:'¿Qué pagaste?',jsonEncode:true,data:sel(nombres,nombres)}]:[]),
+    {id:ids.medio,key:'mb_medio',type:'select',title:'¿Por dónde? (banco o efectivo)',jsonEncode:true,data:sel(M.map(k=>MEDIOS[k].n),M)},
+    {id:ids.monto,key:'mb_monto',type:'number',title:'¿Cuánto? (solo números)',jsonEncode:true},
+    {id:ids.desc,key:'mb_descripcion',type:'text',title:'¿En qué? (ej. Almuerzo)',jsonEncode:true},
+    {id:ids.cat,key:'mb_categoria',type:'select',title:'¿Qué categoría?',jsonEncode:true,data:sel(CATS,CATS)}
   ];
   const v=k=>`{{${ids[k]}}}`;
-  const atajo=(name,method,body,ui)=>Object.assign({id:id(),name,executionType:'app',method,url:FN+'/widget',
-    headers:[{key:'x-widget-key',value:v('clave')}],responseHandling:{uiType:ui,successOutput:'response',failureOutput:'simple'}},
+  // La clave va escrita directo en el encabezado: no depende de ninguna variable
+  const atajo=(name,method,body,ui)=>Object.assign({id:uidFijo('atajo:'+name),name,executionType:'app',method,url:FN+'/widget',
+    headers:[{key:'x-widget-key',value:AJ.widget_key}],responseHandling:{uiType:ui,successOutput:'response',failureOutput:'simple'}},
     body?{requestBodyType:'custom_text',contentType:'application/json',bodyContent:body}:{});
   const shortcuts=[
     atajo('Pagos del mes','GET',null,'dialog'),
@@ -738,7 +764,7 @@ function descargarAtajos(){
     ...(nombres.length?[atajo('Pagar','POST',`{"fijo":"${v('fijo')}","medio":"${v('medio')}"}`,'toast')]:[]),
     ...nombres.map(n=>atajo('Pagué '+n,'POST',JSON.stringify({fijo:n}),'toast'))
   ];
-  const doc={version:92,compatibilityVersion:90,categories:[{id:id(),name:'MiBilletón',shortcuts}],variables};
+  const doc={version:92,compatibilityVersion:90,categories:[{id:uidFijo('categoria'),name:'MiBilletón',shortcuts}],variables};
   const a=document.createElement('a');
   a.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:'application/json'}));
   a.download='mibilleton-atajos.json';document.body.appendChild(a);a.click();
