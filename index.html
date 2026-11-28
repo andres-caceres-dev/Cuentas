@@ -42,6 +42,8 @@ input,select{background:var(--bg-input);border:1px solid var(--border-color);col
 input:focus,select:focus{border-color:var(--money-green)}
 label.f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-muted);flex:1;min-width:130px}
 label.f input,label.f select{width:100%;min-width:0}
+label.f input[type=checkbox]{width:20px;height:20px;flex:0 0 auto;accent-color:var(--money-green)}
+label.f:has(input[type=checkbox]){color:var(--text-main);font-size:13px}
 .btn-action{background:var(--money-green);color:#fff;border:none;padding:11px 18px;border-radius:10px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:14px;min-height:42px;font-family:inherit}
 .btn-action:hover{filter:brightness(.92)}
 .btn-ghost{background:none;border:1px solid var(--border-color);color:var(--text-main);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:12px;font-family:inherit;display:inline-flex;align-items:center;gap:4px;min-height:32px}
@@ -153,6 +155,7 @@ const SB_URL = "https://pknkexsoidbvseftndos.supabase.co";
 // La "anon key" es pública por diseño; los datos los protege RLS + login.
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBrbmtleHNvaWRidnNlZnRuZG9zIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzk0OTU5NjAsImV4cCI6MjA5NTA3MTk2MH0.n7jBEp608AxcGaGawJCCwyG8cAhEM_R311Z7xTpP5Jo";
 const FN = SB_URL + "/functions/v1";
+const BOT = "mibilleton_bot";   // usuario del bot de Telegram (sin @)
 const sb = window.supabase.createClient(SB_URL, SB_KEY);
 
 // =================== CONSTANTES ===================
@@ -264,15 +267,17 @@ if(QS.get('pagar')) modoEnlaceCorreo(); else arrancar();
 
 async function arrancar(){
   const{data:{session}}=await sb.auth.getSession();
-  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT')mostrarLogin()});
-  if(session) iniciarApp(); else mostrarLogin();
+  sb.auth.onAuthStateChange((ev)=>{if(ev==='SIGNED_OUT'){UID=null;mostrarLogin()}});
+  if(session){UID=session.user.id;USER_EMAIL=session.user.email;iniciarApp()} else mostrarLogin();
 }
+let UID=null,USER_EMAIL='';
 function mostrarLogin(){
   $('app').hidden=true;$('login').hidden=false;
   $('lf').onsubmit=async e=>{
     e.preventDefault();$('lerr').textContent='';
-    const{error}=await sb.auth.signInWithPassword({email:val('le'),password:$('lp').value});
+    const{data,error}=await sb.auth.signInWithPassword({email:val('le'),password:$('lp').value});
     if(error){$('lerr').textContent='No se pudo entrar: '+error.message;return}
+    UID=data.user.id;USER_EMAIL=data.user.email;
     $('lp').value='';iniciarApp();
   };
 }
@@ -306,7 +311,7 @@ async function fetchData(){
   busy(true);
   try{
     const r=await Promise.all([
-      sb.from('ajustes').select('*').eq('id',1).maybeSingle(),
+      sb.from('perfiles').select('*').eq('user_id',UID).maybeSingle(),
       sb.from('config_fijos').select('*').order('dia_pago',{ascending:true,nullsFirst:false}),
       sb.from('abonos_fijos').select('*').eq('mes_periodo',P).order('created_at'),
       sb.from('ingresos').select('*').eq('mes_periodo',P).order('created_at',{ascending:false}),
@@ -316,14 +321,17 @@ async function fetchData(){
     ]);
     const err=r.find(x=>x.error);
     if(err) throw err.error;
-    if(r[0].data) AJ=r[0].data;
+    if(!r[0].data) throw new Error('Tu usuario no tiene perfil todavía.');
+    AJ=r[0].data;
     [FIJOS,ABONOS,ING,VAR,AHO,METAS]=r.slice(1).map(x=>x.data||[]);
     busy(false);render();
   }catch(e){
     console.error(e);busy(false);
     $('panel-'+tab).innerHTML=`<div class="card" style="border-color:var(--expense-red)"><h3><i class="ti ti-alert-triangle" style="color:var(--expense-red)"></i> No se pudieron cargar los datos</h3>
       <p class="sub" style="margin:0">${esc(e.message||e)}</p>
-      <p class="sub">¿Ya ejecutaste <b>supabase/sql/001_esquema.sql</b> y te agregaste como dueño con <b>002_dueno_y_recordatorios.sql</b>?</p></div>`;
+      <p class="sub">Si eres el administrador: ¿ya ejecutaste <b>001_esquema.sql</b> y <b>003_multiusuario.sql</b> en Supabase?
+      Si te invitaron, avísale a quien te creó el usuario.</p>
+      <button class="btn-ghost" onclick="sb.auth.signOut()"><i class="ti ti-logout"></i> Cerrar sesión</button></div>`;
   }
 }
 
@@ -663,15 +671,68 @@ function rAjustes(){
     </div>
     <div class="sub" style="margin:12px 0 6px">Medio que se selecciona por defecto</div>${picker('def')}
     <button class="btn-action" style="margin-top:12px" onclick="saveAj()"><i class="ti ti-device-floppy"></i> Guardar</button></div>
-  <div class="card"><h3><i class="ti ti-brand-telegram" style="color:#29a9eb"></i> Notificaciones</h3>
-    <p class="sub" style="margin:0;line-height:1.6">Cada mañana (8 a. m.) el servidor revisa tus fijos sin pagar que vencen en ${N(AJ.dias_aviso)} días o menos y te escribe por Telegram y correo.
-    En Telegram toca el banco con el que pagaste y queda registrado aquí al instante. Comandos del bot:
-    <br><code>/pendientes</code> lo que falta por pagar · <code>/gasto 25000 nequi almuerzo</code> · <code>/ingreso 1800000 bancolombia sueldo</code> · <code>/resumen</code></p></div>
-  <div class="card"><h3><i class="ti ti-user"></i> Sesión</h3><button class="btn-ghost" onclick="sb.auth.signOut()"><i class="ti ti-logout"></i> Cerrar sesión</button></div>`;
+  <div class="card"><h3><i class="ti ti-brand-telegram" style="color:#29a9eb"></i> Telegram</h3>
+    ${AJ.telegram_chat_id?`<p style="margin:0 0 8px"><b class="pos"><i class="ti ti-circle-check"></i> Conectado</b></p>`:
+      `<p class="sub" style="margin:0 0 10px">Toca el botón, se abre el bot y dale <b>Iniciar</b>. Listo: ahí te llegarán tus recordatorios.</p>`}
+    <a class="btn-action" style="text-decoration:none;background:#29a9eb" href="https://t.me/${BOT}?start=${esc(AJ.codigo_telegram)}" target="_blank" rel="noopener">
+      <i class="ti ti-brand-telegram"></i> ${AJ.telegram_chat_id?'Volver a conectar':'Conectar Telegram'}</a>
+    <p class="sub" style="margin:12px 0 0;line-height:1.6">En el bot: <code>/pendientes</code> · <code>/gasto 25000 nequi almuerzo</code> · <code>/ingreso 1800000 bancolombia sueldo</code> · <code>/resumen</code></p>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="aTg" type="checkbox" style="min-height:0" ${AJ.avisar_telegram!==false?'checked':''}> Recordatorios por Telegram</label></div>
+  <div class="card"><h3><i class="ti ti-mail" style="color:var(--accent-gold)"></i> Correo</h3>
+    <label class="f">Correo para los recordatorios<input id="aM" type="email" value="${esc(AJ.email_alertas||USER_EMAIL)}"></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="aEm" type="checkbox" style="min-height:0" ${AJ.avisar_email!==false?'checked':''}> Recordatorios por correo</label>
+    <button class="btn-action" style="margin-top:12px" onclick="saveAj()"><i class="ti ti-device-floppy"></i> Guardar</button>
+    <p class="sub" style="margin:10px 0 0">Te llegan cada mañana desde ${N(AJ.dias_aviso)} días antes de la fecha límite hasta que lo marques como pagado.</p></div>
+  <div class="card"><h3><i class="ti ti-device-mobile" style="color:var(--money-green)"></i> Botones en el celular (Android)</h3>
+    <ol class="sub" style="margin:0 0 12px;padding-left:18px;line-height:1.7">
+      <li>Instala <b>HTTP Shortcuts</b> desde Play Store.</li>
+      <li>Toca <b>Descargar atajos</b> aquí abajo (desde el celular).</li>
+      <li>En HTTP Shortcuts: menú <b>⋮</b> → <b>Import/Export</b> → <b>Import from file</b> → escoge el archivo descargado.</li>
+      <li>Mantén presionado un atajo → <b>Place on Home Screen</b>.</li>
+    </ol>
+    <button class="btn-action" onclick="descargarAtajos()"><i class="ti ti-download"></i> Descargar atajos</button>
+    <p class="sub" style="margin:10px 0 0">Si agregas o quitas gastos fijos, vuelve a descargarlos e importarlos. El archivo lleva tu clave personal: no lo compartas.</p></div>
+  <div class="card"><h3><i class="ti ti-user"></i> Sesión</h3><p class="sub" style="margin:0 0 10px">${esc(USER_EMAIL)}</p>
+    <button class="btn-ghost" onclick="sb.auth.signOut()"><i class="ti ti-logout"></i> Cerrar sesión</button></div>`;
 }
 async function saveAj(){
-  await q(sb.from('ajustes').upsert({id:1,ingreso_esperado:N(val('aI')),extra_esperado:N(val('aE')),colchon_pct:N(val('aC')),dias_aviso:parseInt(val('aD'))||0,medio_default:PICK.def}));
+  const d={ingreso_esperado:N(val('aI')),extra_esperado:N(val('aE')),colchon_pct:N(val('aC')),dias_aviso:parseInt(val('aD'))||0,medio_default:PICK.def};
+  if($('aM')){d.email_alertas=val('aM')||null;d.avisar_email=$('aEm').checked;d.avisar_telegram=$('aTg').checked}
+  await q(sb.from('perfiles').update(d).eq('user_id',UID));
   toast('Ajustes guardados');fetchData();
+}
+
+// Archivo de importación para HTTP Shortcuts (formato verificado en su código fuente, versión 92)
+function descargarAtajos(){
+  const id=()=>crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)), sel=(l,v)=>JSON.stringify({labels:l,values:v,multi_select:'false',separator:','});
+  const nombres=[...new Set(FIJOS.filter(f=>f.activo!==false).map(f=>f.name))];
+  const ids={clave:id(),fijo:id(),medio:id(),monto:id(),desc:id(),cat:id()};
+  const M=Object.keys(MEDIOS);
+  const variables=[
+    {id:ids.clave,key:'clave',type:'constant',value:AJ.widget_key,isSecret:true},
+    ...(nombres.length?[{id:ids.fijo,key:'fijo',type:'select',title:'¿Qué pagaste?',jsonEncode:true,data:sel(nombres,nombres)}]:[]),
+    {id:ids.medio,key:'medio',type:'select',title:'¿Por dónde? (banco o efectivo)',jsonEncode:true,data:sel(M.map(k=>MEDIOS[k].n),M)},
+    {id:ids.monto,key:'monto',type:'number',title:'¿Cuánto? (solo números)',jsonEncode:true},
+    {id:ids.desc,key:'descripcion',type:'text',title:'¿En qué? (ej. Almuerzo)',jsonEncode:true},
+    {id:ids.cat,key:'categoria',type:'select',title:'¿Qué categoría?',jsonEncode:true,data:sel(CATS,CATS)}
+  ];
+  const v=k=>`{{${ids[k]}}}`;
+  const atajo=(name,method,body,ui)=>Object.assign({id:id(),name,executionType:'app',method,url:FN+'/widget',
+    headers:[{key:'x-widget-key',value:v('clave')}],responseHandling:{uiType:ui,successOutput:'response',failureOutput:'simple'}},
+    body?{requestBodyType:'custom_text',contentType:'application/json',bodyContent:body}:{});
+  const shortcuts=[
+    atajo('Pagos del mes','GET',null,'dialog'),
+    atajo('Registrar gasto','POST',`{"tipo":"gasto","monto":"${v('monto')}","descripcion":"${v('desc')}","categoria":"${v('cat')}","medio":"${v('medio')}"}`,'toast'),
+    atajo('Registrar ingreso','POST',`{"tipo":"ingreso","monto":"${v('monto')}","descripcion":"${v('desc')}","medio":"${v('medio')}"}`,'toast'),
+    ...(nombres.length?[atajo('Pagar','POST',`{"fijo":"${v('fijo')}","medio":"${v('medio')}"}`,'toast')]:[]),
+    ...nombres.map(n=>atajo('Pagué '+n,'POST',JSON.stringify({fijo:n}),'toast'))
+  ];
+  const doc={version:92,compatibilityVersion:90,categories:[{id:id(),name:'MiBilletón',shortcuts}],variables};
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(doc,null,2)],{type:'application/json'}));
+  a.download='mibilleton-atajos.json';document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+  toast(`Atajos descargados (${shortcuts.length})`);
 }
 
 // =================== MODO "CONFIRMAR PAGO" DESDE EL CORREO ===================
