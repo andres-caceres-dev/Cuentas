@@ -266,7 +266,12 @@ const delFijo=f=>ABALL.filter(a=>String(a.id_gasto_fijo)===String(f.id));
 const abonosDe=(f,p=PM())=>delFijo(f).filter(a=>a.mes_periodo===p);
 const pagadoDe=(f,p=PM())=>abonosDe(f,p).reduce((s,a)=>s+N(a.monto_abonado),0);
 // Deuda: capital prestado (monto_total) + nº de cuotas + primera cuota. La cuota la escribes tú.
-const esDeuda=f=>N(f.monto_total)>0&&!!f.cuotas_total&&!!f.inicio_periodo;
+const esDeuda=f=>N(f.monto_total)>0&&!!f.cuotas_total&&!!f.inicio_periodo&&!esUnico(f);
+// Pago único: una sola cuota en el mes de su fecha límite (derechos de grado, SOAT, matrícula…)
+const esUnico=f=>N(f.cuotas_total)===1&&!!f.inicio_periodo;
+// Pagos únicos de meses que vienen, sin pagar (se muestran y recuerdan desde antes)
+const unicosProximos=()=>FIJOS.filter(f=>esUnico(f)&&f.activo!==false&&f.inicio_periodo>PM()&&restanteDe(f,f.inicio_periodo)>0)
+  .sort((a,b)=>venceDe(a,a.inicio_periodo)-venceDe(b,b.inicio_periodo));
 const capDe=f=>ABCAP.filter(a=>String(a.id_gasto_fijo)===String(f.id));
 // Cuota del mes: la del último abono a capital que ya aplica, o la que escribiste
 function cuotaDe(f,p=PM()){
@@ -457,12 +462,12 @@ function fijoCard(f,p=PM()){
         <i class="ti ${(ORIGEN[a.origen]||ORIGEN.app)[0]}" title="Registrado desde ${(ORIGEN[a.origen]||ORIGEN.app)[1]}"></i></span>
       <span style="display:flex;align-items:center;gap:6px"><b class="num" style="font-size:13px">${COP(a.monto_abonado)}</b>
       <button class="btn-del" title="Deshacer este pago" aria-label="Deshacer pago" onclick="rmAbono('${esc(a.id)}')"><i class="ti ti-arrow-back-up"></i></button></span></div>`).join('');
-  const edit=EDIT===String(f.id)&&p===PM()?`<div class="edit">
+  const edit=EDIT===String(f.id)&&(p===PM()||esUnico(f))?`<div class="edit">
       <label class="f">Nombre<input id="e_n" value="${esc(f.name)}"></label>
       <label class="f">${deuda||f.cuotas_total?'Cuota mensual (la del banco)':'Monto mensual'}<input id="e_a" type="number" inputmode="numeric" value="${N(f.amount)}"></label>
       <label class="f">Categoría<select id="e_c">${CATS.map(c=>`<option ${c===f.category?'selected':''}>${c}</option>`).join('')}</select></label>
       <label class="f">Fecha límite (hasta el día…)<input id="e_d" type="number" min="1" max="31" inputmode="numeric" placeholder="Ej. 5" value="${f.dia_pago??''}"></label>
-      <label class="f">Avisarme estos días antes<input id="e_av" type="number" min="0" max="31" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}" value="${f.dias_aviso??''}"></label>
+      <label class="f">Avisarme estos días antes<input id="e_av" type="number" min="0" max="120" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}" value="${f.dias_aviso??''}"></label>
       <label class="f">Medio habitual<select id="e_m"><option value="">—</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===f.medio_pago?'selected':''}>${MEDIOS[k].n}</option>`).join('')}</select></label>
       <label class="f">Nº de cuotas (vacío = siempre)<input id="e_cu" type="number" min="1" inputmode="numeric" value="${f.cuotas_total??''}"></label>
       <label class="f">Primera cuota<input id="e_i" type="month" value="${perToMonth(f.inicio_periodo)}"></label>
@@ -480,9 +485,10 @@ function fijoCard(f,p=PM()){
       <div style="flex:1;min-width:0">
         <div class="fijo-n">${esc(f.name)} ${f.notificar===false?'<i class="ti ti-bell-off sub" title="Sin recordatorio"></i>':''}</div>
         <div class="sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
-          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${v?` · hasta el ${fechaCorta(v)}${f.vence_mes_siguiente?' (mes vencido)':''} · <i class="ti ti-bell"></i> ${avisoDe(f)}d antes`:' · <span style="color:var(--accent-gold)">sin fecha límite</span>'}${ap&&cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
+          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${v?` · hasta el ${fechaCorta(v)}${f.vence_mes_siguiente?' (mes vencido)':''} · <i class="ti ti-bell"></i> ${avisoDe(f)}d antes`:' · <span style="color:var(--accent-gold)">sin fecha límite</span>'}${esUnico(f)?' · <span class="badge" style="color:var(--accent);background:var(--accent-soft);border:0">Pago único</span>':ap&&cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
         </div>
-        ${p!==PM()?`<div class="sub" style="color:var(--accent-gold);margin-top:2px"><i class="ti ti-calendar-time"></i> Corresponde a ${perNom(p)}</div>`:''}
+        ${p!==PM()&&!esUnico(f)?`<div class="sub" style="color:var(--accent-gold);margin-top:2px"><i class="ti ti-calendar-time"></i> Corresponde a ${perNom(p)}</div>`:''}
+        ${esUnico(f)&&v&&rest>0&&diasPara(v)>avisoDe(f)?`<div class="sub" style="margin-top:2px"><i class="ti ti-hourglass"></i> Faltan ${diasPara(v)} días · te aviso desde el ${fechaCorta(new Date(v.getFullYear(),v.getMonth(),v.getDate()-avisoDe(f)))}</div>`:''}
       </div>
       <div style="text-align:right">
         <div class="num" style="font-weight:700;font-size:15px">${COP(ap?cuota:N(f.amount))}</div>
@@ -583,6 +589,16 @@ async function saveF(id){
     vencido_desde:$('e_mv').checked?(FIJOS.find(x=>String(x.id)===String(id))?.vencido_desde||P0):null,notificar:$('e_no').checked}).eq('id',id));
   EDIT=null;toast('Guardado');fetchData();
 }
+// Pago único = gasto de 1 sola cuota en el mes de su fecha límite
+async function addUnico(){
+  const n=val('uN'),v=N(val('uV')),fecha=val('uF'),av=intOrNull(val('uAv'));
+  if(!n||v<=0) return toast('Escribe qué es y el valor',true);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return toast('Escoge la fecha límite',true);
+  const[y,m,d]=fecha.split('-').map(Number);
+  await q(sb.from('config_fijos').insert([{name:n,amount:v,category:val('uC'),dia_pago:d,dias_aviso:av,medio_pago:PICK.unico||null,
+    cuotas_total:1,inicio_periodo:per(y,m-1),notificar:true}]));
+  toast(`Pago único agregado · te aviso ${av??N(AJ.dias_aviso)} días antes`);fetchData();
+}
 async function rmF(id){
   if(!confirm('¿Eliminar este gasto fijo? También se borran sus pagos registrados.'))return;
   await q(sb.from('config_fijos').delete().eq('id',id));EDIT=null;fetchData();
@@ -624,6 +640,9 @@ function rResumen(){
         <h3><i class="ti ti-checklist" style="color:var(--fixed-blue)"></i> Pagos de ${MO[M]} <span class="sub" style="margin-left:auto">${pagados} de ${act.length} pagados</span></h3>
         <div class="pbar" style="margin:0 0 12px"><div class="pbar-f" style="width:${act.length?Math.round(pagados/act.length*100):0}%;background:var(--money-green)"></div></div>
         ${pasado.map(f=>fijoCard(f,perAdd(P0,-1))).join('')}
+        ${unicosProximos().filter(f=>diasPara(venceDe(f,f.inicio_periodo)??new Date(9e15))<=Math.max(avisoDe(f),60)).map(f=>{const v=venceDe(f,f.inicio_periodo),d=v?diasPara(v):null;
+          return `<div class="kv"><span><span class="badge" style="color:var(--accent);background:var(--accent-soft);border:0">Pago único</span> ${esc(f.name)}
+            <span class="sub">· ${v?'hasta el '+fechaCorta(v)+' · faltan '+d+' días':'sin fecha'}</span></span><b class="num">${COP(cuotaDe(f,f.inicio_periodo))}</b></div>`}).join('')}
         ${pend.length?pend.map(f=>fijoCard(f)).join(''):pasado.length?'':`<p class="empty"><i class="ti ti-confetti" style="font-size:28px;display:block;margin-bottom:6px;color:var(--money-green)"></i>${act.length?'¡Todo pagado este mes!':'Agrega tus gastos fijos en "Pagos del mes".'}</p>`}
       </div>
       ${metasMes.length?`<div class="card" style="border-left:4px solid var(--accent-gold)"><h3><i class="ti ti-calendar-event" style="color:var(--accent-gold)"></i> Pagos grandes este mes</h3>
@@ -670,7 +689,7 @@ function rResumen(){
 
 // =================== PAGOS DEL MES (FIJOS) ===================
 function rPagos(){
-  const p=PM(),act=FIJOS.filter(f=>activo(f,p)),otros=FIJOS.filter(f=>!activo(f,p));
+  const p=PM(),act=FIJOS.filter(f=>activo(f,p)),otros=FIJOS.filter(f=>!activo(f,p)&&!esUnico(f)),unicos=unicosProximos();
   const total=act.reduce((s,f)=>s+cuotaDe(f,p),0),pag=act.reduce((s,f)=>s+Math.min(cuotaDe(f,p),pagadoDe(f,p)),0),pasado=delMesPasado();
   $('panel-pagos').innerHTML=`
   <div class="info"><i class="ti ti-bell-ringing" style="color:var(--fixed-blue)"></i> Toca el ícono del banco por donde pagaste y listo.
@@ -681,6 +700,25 @@ function rPagos(){
     ${pasado.map(f=>fijoCard(f,perAdd(P0,-1))).join('')}</div>`:''}
   <div class="card"><h3><i class="ti ti-list-check"></i> ${MO[M]} ${Y}</h3>
     ${act.length?act.map(f=>fijoCard(f)).join(''):'<p class="empty">No hay gastos fijos para este mes.</p>'}</div>
+  <div class="card"><h3><i class="ti ti-calendar-dollar"></i> Pagos únicos que vienen</h3>
+    <p class="sub" style="margin:-6px 0 12px">Cosas que se pagan <b>una sola vez</b> con fecha límite: derechos de grado, SOAT, matrícula, impuestos…
+      Te recuerdo desde los días que elijas antes, aunque sea en otro mes. No te pide ahorrar mes a mes como las metas.</p>
+    ${unicos.length?unicos.map(f=>fijoCard(f,f.inicio_periodo)).join(''):'<p class="empty" style="padding:.5rem 0 1rem">No tienes pagos únicos pendientes.</p>'}
+    <details ${unicos.length?'':'open'} style="margin-top:6px"><summary style="font-size:15px"><i class="ti ti-plus" style="color:var(--accent)"></i> Agregar pago único</summary>
+      <div class="form-row">
+        <label class="f" style="flex:2">¿Qué es?<input id="uN" placeholder="Derechos de grado, SOAT…"></label>
+        <label class="f">Valor<input id="uV" type="number" inputmode="numeric" placeholder="$"></label>
+        <label class="f">Fecha límite<input id="uF" type="date" min="${hoyISO()}"></label>
+      </div>
+      <div class="form-row">
+        <label class="f">Categoría<select id="uC">${CATS.map(c=>`<option>${c}</option>`).join('')}</select></label>
+        <label class="f">Avisarme desde (días antes)<input id="uAv" type="number" min="0" max="120" inputmode="numeric" value="15"></label>
+      </div>
+      <div class="sub" style="margin:12px 0 6px">¿Por dónde lo vas a pagar?</div>
+      ${picker('unico')}
+      <button class="btn-action" style="margin-top:12px" onclick="addUnico()"><i class="ti ti-plus"></i> Agregar pago único</button>
+    </details>
+  </div>
   <div class="card"><h3><i class="ti ti-circle-plus" style="color:var(--fixed-blue)"></i> Nuevo gasto fijo o crédito en cuotas</h3>
     <div class="form-row">
       <label class="f" style="flex:2">Nombre<input id="fN" placeholder="Arriendo, Internet, Maestría…"></label>
@@ -814,13 +852,15 @@ function rProy(){
   for(let i=0;i<12;i++){
     const p=perAdd(P0,i),pl=plan(p),ev=[];
     METAS.filter(m=>!m.cumplida&&m.mes_objetivo===p).forEach(m=>ev.push(`<i class="ti ti-calendar-event" style="color:var(--accent-gold)"></i> Pagar ${esc(m.nombre)} ${COP(m.valor)}`));
-    FIJOS.filter(f=>f.cuotas_total&&f.inicio_periodo&&f.activo!==false).forEach(f=>{
+    FIJOS.filter(f=>esUnico(f)&&f.activo!==false&&f.inicio_periodo===p).forEach(f=>{const v=venceDe(f,p);
+      ev.push(`<i class="ti ti-calendar-dollar" style="color:var(--accent)"></i> Pago único: ${esc(f.name)} ${COP(cuotaDe(f,p))}${v?' (hasta el '+fechaCorta(v)+')':''}`)});
+    FIJOS.filter(f=>f.cuotas_total>1&&f.inicio_periodo&&f.activo!==false).forEach(f=>{
       if(f.inicio_periodo===p) ev.push(`Empieza ${esc(f.name)}`);
       if(perAdd(f.inicio_periodo,f.cuotas_total-1)===p) ev.push(`<i class="ti ti-flag" style="color:var(--money-green)"></i> Última cuota ${esc(f.name)}`);
     });
     h+=`<tr><td>${perNom(p)}</td><td>${COP(pl.ing)}</td><td>${COP(pl.fij)}</td><td>${COP(pl.met)}</td><td>${COP(pl.col)}</td><td class="${pl.vari<0?'neg':'pos'}"><b>${COP(pl.vari)}</b></td><td>${ev.join('<br>')}</td></tr>`;
   }
-  const cred=FIJOS.filter(f=>f.cuotas_total&&f.inicio_periodo);
+  const cred=FIJOS.filter(f=>f.cuotas_total>1&&f.inicio_periodo);
   $('panel-proy').innerHTML=`
   ${N(AJ.ingreso_esperado)?'':'<div class="info">Escribe tu sueldo esperado en <b>Ajustes</b> para que la proyección tenga sentido.</div>'}
   <div class="card"><h3><i class="ti ti-calendar-stats" style="color:var(--accent-gold)"></i> Próximos 12 meses</h3><div class="tbl">${h}</tbody></table></div></div>
