@@ -557,7 +557,7 @@ async function guardarAbono(id){
   const c=calcAbono(f),nueva=val('ab_c')===''?c.sug:N(val('ab_c')),fecha=val('ab_f')||hoyISO();
   if(c.m<=0) return toast('Escribe cuánto abonaste',true);
   if(c.m>c.antes&&!confirm(`El abono (${COP(c.m)}) es mayor a lo que debes aprox. (${COP(c.antes)}). ¿Guardarlo igual?`)) return;
-  await q(sb.from('abonos_capital').insert([{id_gasto_fijo:f.id,fecha,monto:c.m,medio:PICK.abono||null,desde_periodo:c.d,cuota_anterior:c.actual,cuota_nueva:nueva}]));
+  await q(sb.from('abonos_capital').insert([{user_id:UID,id_gasto_fijo:f.id,fecha,monto:c.m,medio:PICK.abono||null,desde_periodo:c.d,cuota_anterior:c.actual,cuota_nueva:nueva}]));
   ABONO_ID=null;toast(`✓ Abono de ${COP(c.m)} guardado · nueva cuota ${COP(nueva)}`);fetchData();
 }
 async function rmAbonoCap(id){
@@ -595,7 +595,7 @@ async function addUnico(){
   if(!n||v<=0) return toast('Escribe qué es y el valor',true);
   if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return toast('Escoge la fecha límite',true);
   const[y,m,d]=fecha.split('-').map(Number);
-  await q(sb.from('config_fijos').insert([{name:n,amount:v,category:val('uC'),dia_pago:d,dias_aviso:av,medio_pago:PICK.unico||null,
+  await q(sb.from('config_fijos').insert([{user_id:UID,name:n,amount:v,category:val('uC'),dia_pago:d,dias_aviso:av,medio_pago:PICK.unico||null,
     cuotas_total:1,inicio_periodo:per(y,m-1),notificar:true}]));
   toast(`Pago único agregado · te aviso ${av??N(AJ.dias_aviso)} días antes`);fetchData();
 }
@@ -608,7 +608,7 @@ async function addF(){
   if(!n) return toast('Escribe el nombre',true);
   const c=datosCuotas(cu,ini,tot,N(val('fA')));
   if(c.err) return toast(c.err,true);
-  await q(sb.from('config_fijos').insert([{name:n,amount:c.amount,monto_total:tot,category:val('fC'),dia_pago:parseInt(val('fD'))||null,dias_aviso:intOrNull(val('fAv')),
+  await q(sb.from('config_fijos').insert([{user_id:UID,name:n,amount:c.amount,monto_total:tot,category:val('fC'),dia_pago:parseInt(val('fD'))||null,dias_aviso:intOrNull(val('fAv')),
     medio_pago:PICK.fijo||null,cuotas_total:cu,inicio_periodo:ini,vence_mes_siguiente:$('fMv').checked,vencido_desde:$('fMv').checked?P0:null,notificar:true}]));
   toast('Gasto fijo agregado');fetchData();
 }
@@ -782,11 +782,11 @@ function rMovs(){
 }
 async function addI(){
   const d=val('iD'),a=N(val('iA'));if(!d||a<=0)return toast('Escribe descripción y monto',true);
-  await q(sb.from('ingresos').insert([{monto:a,descripcion:d,mes_periodo:PM(),medio:PICK.ing}]));toast('Ingreso guardado');fetchData();
+  await q(sb.from('ingresos').insert([{user_id:UID,monto:a,descripcion:d,mes_periodo:PM(),medio:PICK.ing}]));toast('Ingreso guardado');fetchData();
 }
 async function addE(){
   const d=val('eD'),a=N(val('eA'));if(!d||a<=0)return toast('Escribe descripción y monto',true);
-  await q(sb.from('gastos_variables').insert([{monto:a,descripcion:d,categoria:val('eC'),mes_periodo:PM(),medio:PICK.gas}]));toast('Gasto guardado');fetchData();
+  await q(sb.from('gastos_variables').insert([{user_id:UID,monto:a,descripcion:d,categoria:val('eC'),mes_periodo:PM(),medio:PICK.gas}]));toast('Gasto guardado');fetchData();
 }
 async function rmMov(t,id){if(!confirm('¿Eliminar este movimiento?'))return;await q(sb.from(t).delete().eq('id',id));fetchData()}
 
@@ -835,15 +835,15 @@ function rMetas(){
 async function addMeta(){
   const n=val('mN'),v=N(val('mV')),m=monthToPer(val('mM'));
   if(!n||v<=0||!m) return toast('Escribe qué es, el valor y el mes',true);
-  await q(sb.from('metas').insert([{nombre:n,valor:v,mes_objetivo:m}]));toast('Meta creada');fetchData();
+  await q(sb.from('metas').insert([{user_id:UID,nombre:n,valor:v,mes_objetivo:m}]));toast('Meta creada');fetchData();
 }
 async function abonarMeta(id,medio,sug){
   const v=N($('ma_'+id)?.value)||sug;if(v<=0) return toast('Escribe cuánto guardaste',true);
-  await q(sb.from('ahorros').insert([{monto:v,mes_periodo:P0,medio,meta_id:id}]));toast(`✓ ${COP(v)} guardados en ${MEDIOS[medio].n}`);fetchData();
+  await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:P0,medio,meta_id:id}]));toast(`✓ ${COP(v)} guardados en ${MEDIOS[medio].n}`);fetchData();
 }
 async function cumplirMeta(id){if(!confirm('¿Marcar esta meta como pagada?'))return;await q(sb.from('metas').update({cumplida:true}).eq('id',id));fetchData()}
 async function rmMeta(id){if(!confirm('¿Eliminar esta meta? Lo ahorrado queda en el fondo general.'))return;await q(sb.from('metas').delete().eq('id',id));fetchData()}
-async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);await q(sb.from('ahorros').insert([{monto:v,mes_periodo:PM(),medio:PICK.aho}]));toast('Guardado en el fondo');fetchData()}
+async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:PM(),medio:PICK.aho}]));toast('Guardado en el fondo');fetchData()}
 async function rmAho(id){if(!confirm('¿Eliminar este aporte?'))return;await q(sb.from('ahorros').delete().eq('id',id));fetchData()}
 
 // =================== PROYECCIÓN 12 MESES ===================
