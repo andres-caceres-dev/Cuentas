@@ -111,6 +111,19 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .abono h4 .ti{color:var(--accent)}
 .preview{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg-card);border:1px dashed var(--border-strong);font-size:13.5px;color:var(--text-muted)}
 .preview .kv{padding:5px 0;color:var(--text-main)}
+/* saldo disponible y cuentas */
+.hero{padding:1.4rem 1.4rem 1.1rem;background:linear-gradient(180deg,var(--accent-soft),var(--bg-card) 70%)}
+.hero-label{font-size:12.5px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--text-muted);margin-bottom:4px}
+.hero .big{font-size:40px}
+.hero-strip{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border-color)}
+.hero-strip>div{display:flex;flex-direction:column;gap:2px}
+.hero-strip span{font-size:12px;color:var(--text-muted)}
+.hero-strip b{font-size:16px}
+.top-saldos{align-items:start}.top-saldos>.card{margin-bottom:0}.top-saldos{margin-bottom:16px}
+.cuenta-in{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
+.cuenta-in span{flex:1}
+.cuenta-in input{width:150px;flex:0 0 auto}
+.ajuste{display:flex;gap:10px;flex-wrap:wrap;padding:12px;margin:4px 0 8px;border-radius:12px;background:var(--bg-input)}
 .credito{padding:12px 0;border-bottom:1px solid var(--border-color)}.credito:last-child{border-bottom:0}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:640px;font-size:13.5px;font-variant-numeric:tabular-nums}
@@ -230,6 +243,7 @@ const P0=per(Y,M);            // mes real de hoy
 const PM=()=>per(Y,M);        // mes que estás viendo
 let AJ={ingreso_esperado:0,extra_esperado:0,colchon_pct:5,medio_default:'nequi',dias_aviso:3};
 let FIJOS=[],ABONOS=[],ABALL=[],ABCAP=[],ING=[],VAR=[],AHO=[],METAS=[],ABONO_ID=null;
+let INGALL=[],VARALL=[],AJS=[],AJUSTAR=null,CONFIG_CUENTAS=false;   // historial completo para saldos por cuenta
 let tab='resumen', chart=null, EDIT=null;
 const PICK={};
 
@@ -334,6 +348,97 @@ const capMes=()=>ABCAP.filter(a=>String(a.fecha).slice(0,7).replace('-','_')===P
 const tE=()=>tV()+tAb()+capMes().reduce((s,a)=>s+N(a.monto),0);
 const tAhorro=()=>AHO.filter(a=>!a.meta_id).reduce((s,a)=>s+N(a.monto),0);
 
+// =================== SALDOS: POR CUENTA Y ARRASTRE ENTRE MESES ===================
+const ts=s=>new Date(s).getTime()||0;
+const perDeFecha=s=>String(s).slice(0,7).replace('-','_');
+// Todos los movimientos de plata con su signo (+ entra, − sale), su cuenta, su mes y cuándo se registró
+function movimientosTodos(){
+  return[
+    ...INGALL.map(i=>({v:N(i.monto),medio:i.medio,per:i.mes_periodo,t:ts(i.created_at)})),
+    ...VARALL.map(g=>({v:-N(g.monto),medio:g.medio,per:g.mes_periodo,t:ts(g.created_at)})),
+    ...ABALL.map(a=>({v:-N(a.monto_abonado),medio:a.medio,per:a.mes_periodo,t:ts(a.created_at)})),
+    ...ABCAP.map(a=>({v:-N(a.monto),medio:a.medio,per:perDeFecha(a.fecha),t:ts(a.created_at)}))
+  ];
+}
+const cuentasConfiguradas=()=>AJS.some(a=>a.tipo==='inicial');
+// Momento en que configuraste cada cuenta (lo anterior ya estaba incluido en ese saldo inicial)
+function corteDe(k){const ini=AJS.filter(a=>a.medio===k&&a.tipo==='inicial');return ini.length?Math.max(...ini.map(a=>ts(a.created_at))):null}
+function saldoCuenta(k){
+  const c=corteDe(k);if(c===null)return null;
+  return AJS.filter(a=>a.medio===k&&ts(a.created_at)>=c).reduce((s,a)=>s+N(a.monto),0)
+    +movimientosTodos().filter(m=>m.medio===k&&m.t>c).reduce((s,m)=>s+m.v,0);
+}
+// Movimientos sin cuenta registrados después de configurar (no se sabe de qué cuenta salieron)
+function sinCuenta(){
+  const cortes=Object.keys(MEDIOS).map(corteDe).filter(x=>x!==null);if(!cortes.length)return 0;
+  const c=Math.min(...cortes);return movimientosTodos().filter(m=>!MEDIOS[m.medio]&&m.t>c).reduce((s,m)=>s+m.v,0);
+}
+// Dinero disponible hoy: suma de tus cuentas (o, si no las has configurado, todo lo que ha entrado − salido)
+function disponibleHoy(){
+  if(cuentasConfiguradas()) return Object.keys(MEDIOS).reduce((s,k)=>s+(saldoCuenta(k)||0),0)+sinCuenta();
+  return movimientosTodos().reduce((s,m)=>s+m.v,0);
+}
+const netoMes=p=>movimientosTodos().filter(m=>m.per===p).reduce((s,m)=>s+m.v,0);
+// Con cuánto arrancó un mes = lo disponible hoy menos lo que ha pasado desde ese mes hasta hoy
+function inicioMes(p){
+  if(p>P0) return null;
+  const pers=[...new Set(movimientosTodos().map(m=>m.per))].filter(x=>x>=p&&x<=P0);
+  return disponibleHoy()-pers.reduce((s,x)=>s+netoMes(x),0);
+}
+// Mes en que configuraste tus cuentas: antes de eso no se sabe con cuánto arrancabas
+function perConfig(){const c=AJS.filter(a=>a.tipo==='inicial').map(a=>ts(a.created_at));if(!c.length)return null;const d=new Date(Math.min(...c));return per(d.getFullYear(),d.getMonth())}
+const conocidoInicio=p=>!cuentasConfiguradas()||p>=perConfig();
+// Plata apartada en ahorros y metas (sigue estando en tus cuentas)
+const apartado=()=>AHO.reduce((s,a)=>s+N(a.monto),0);
+
+// ----- Tarjeta "Tus cuentas": configurar, ver saldos y ajustar -----
+function tarjetaCuentas(){
+  const conf=cuentasConfiguradas(),K=Object.keys(MEDIOS);
+  if(!conf||CONFIG_CUENTAS) return `<div class="card"><h3><i class="ti ti-building-bank"></i> Tus cuentas</h3>
+    <p class="sub" style="margin:-6px 0 12px">Escribe cuánto tienes <b>hoy</b> en cada una (míralo en la app de tu banco). Desde aquí cada ingreso, gasto o pago que registres las mueve solas.</p>
+    ${K.map(k=>`<label class="cuenta-in">${svgM(k,26)}<span>${MEDIOS[k].n}</span>
+      <input id="si_${k}" type="number" inputmode="numeric" placeholder="$ 0" value="${conf?Math.max(0,saldoCuenta(k)||0)||'':''}"></label>`).join('')}
+    <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap">
+      <button class="btn-action" onclick="guardarSaldos()"><i class="ti ti-check"></i> Guardar saldos</button>
+      ${CONFIG_CUENTAS?`<button class="btn-ghost" onclick="CONFIG_CUENTAS=false;render()">Cancelar</button>`:''}
+    </div></div>`;
+  const sc=sinCuenta(),total=disponibleHoy(),ajs=AJS.filter(a=>a.tipo==='ajuste').slice(-8).reverse();
+  return `<div class="card"><h3><i class="ti ti-building-bank"></i> Tus cuentas <b class="num" style="margin-left:auto;font-family:var(--sans);font-size:16px">${COP(total)}</b></h3>
+    ${K.map(k=>{const s=saldoCuenta(k)??0;return `<div class="row-item cuenta">
+      <span style="display:flex;align-items:center;gap:10px">${svgM(k,28)} ${MEDIOS[k].n}</span>
+      <span style="display:flex;align-items:center;gap:8px"><b class="num ${s<0?'neg':''}">${COP(s)}</b>
+        <button class="btn-ghost" aria-label="Ajustar saldo de ${MEDIOS[k].n}" onclick="AJUSTAR=AJUSTAR==='${k}'?null:'${k}';render();setTimeout(()=>$('aj_${k}')?.focus(),50)"><i class="ti ti-adjustments-horizontal"></i> Ajustar</button></span></div>
+      ${AJUSTAR===k?`<div class="ajuste">
+        <label class="f">¿Cuánto dice tu app de ${MEDIOS[k].n} ahora?<input id="aj_${k}" type="number" inputmode="numeric" placeholder="${Math.round(s)}"></label>
+        <label class="f">Nota (opcional)<input id="ajn_${k}" placeholder="Ej. gastos que no anoté"></label>
+        <div style="display:flex;gap:8px;width:100%"><button class="btn-action" onclick="guardarAjuste('${k}')"><i class="ti ti-check"></i> Cuadrar</button>
+        <button class="btn-ghost" onclick="AJUSTAR=null;render()">Cancelar</button></div></div>`:''}`}).join('')}
+    ${sc?`<div class="row-item"><span class="sub" style="display:flex;align-items:center;gap:10px">${svgM(null,28)} Sin cuenta <i class="ti ti-help-circle" title="Movimientos registrados sin escoger banco"></i></span><b class="num ${sc<0?'neg':''}">${COP(sc)}</b></div>
+      <p class="sub" style="margin:4px 0 0">Hay movimientos sin banco. Escoge siempre por dónde entró o salió la plata, o cuadra con "Ajustar".</p>`:''}
+    <details style="margin-top:10px"><summary style="font-size:14px">Historial de ajustes</summary>
+      ${ajs.length?ajs.map(a=>`<div class="row-item" style="padding:7px 0"><span class="sub" style="display:flex;align-items:center;gap:6px">${svgM(a.medio,18)}
+        ${new Date(a.created_at).toLocaleDateString('es-CO',{day:'numeric',month:'short'})}${a.nota?' · '+esc(a.nota):''}</span>
+        <span style="display:flex;align-items:center;gap:6px"><b class="num ${N(a.monto)<0?'neg':'pos'}">${N(a.monto)<0?'−':'+'}${COP(Math.abs(N(a.monto)))}</b>
+        <button class="btn-del" aria-label="Deshacer ajuste" onclick="rmAjuste('${esc(a.id)}')"><i class="ti ti-arrow-back-up"></i></button></span></div>`).join('')
+        :'<p class="sub" style="margin:8px 0">Aún no has hecho ajustes.</p>'}
+      <button class="btn-ghost" style="margin-top:8px" onclick="CONFIG_CUENTAS=true;render()"><i class="ti ti-refresh"></i> Volver a escribir todos los saldos</button>
+    </details></div>`;
+}
+async function guardarSaldos(){
+  const filas=Object.keys(MEDIOS).map(k=>({user_id:UID,medio:k,tipo:'inicial',monto:N(val('si_'+k))}));
+  if(!filas.some(f=>f.monto!==0)&&!confirm('Todas las cuentas quedan en $0. ¿Seguro?'))return;
+  await q(sb.from('ajustes_saldo').insert(filas));
+  CONFIG_CUENTAS=false;toast('✓ Saldos guardados');fetchData();
+}
+async function guardarAjuste(k){
+  const real=val('aj_'+k);if(real==='') return toast('Escribe el saldo que ves en tu banco',true);
+  const dif=N(real)-(saldoCuenta(k)||0);
+  if(dif===0){AJUSTAR=null;render();return toast('Ya estaba cuadrado ✓')}
+  await q(sb.from('ajustes_saldo').insert([{user_id:UID,medio:k,tipo:'ajuste',monto:dif,nota:val('ajn_'+k)||null}]));
+  AJUSTAR=null;toast(`✓ ${MEDIOS[k].n} cuadrado (${dif<0?'−':'+'}${COP(Math.abs(dif))})`);fetchData();
+}
+async function rmAjuste(id){if(!confirm('¿Deshacer este ajuste?'))return;await q(sb.from('ajustes_saldo').delete().eq('id',id));fetchData()}
+
 function estado(f,p,rest){
   if(rest===0) return{t:'Pagado',c:'var(--money-green)'};
   const v=venceDe(f,p);
@@ -385,6 +490,7 @@ function iniciarApp(){
     .on('postgres_changes',{event:'*',schema:'public',table:'ingresos'},refrescar)
     .on('postgres_changes',{event:'*',schema:'public',table:'gastos_variables'},refrescar)
     .on('postgres_changes',{event:'*',schema:'public',table:'abonos_capital'},refrescar)
+    .on('postgres_changes',{event:'*',schema:'public',table:'ajustes_saldo'},refrescar)
     .subscribe();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refrescar()});
   fetchData();
@@ -409,6 +515,13 @@ async function fetchData(){
     // Abonos a capital (si aún no se ejecutó el SQL 005, la app sigue funcionando sin ellos)
     const cap=await sb.from('abonos_capital').select('*').order('fecha');
     ABCAP=cap.error?[]:cap.data||[];
+    // Historial completo (para saldo arrastrado y saldo por cuenta) + ajustes de saldo (SQL 007)
+    const[hi,hv,aj]=await Promise.all([
+      sb.from('ingresos').select('monto,medio,mes_periodo,created_at'),
+      sb.from('gastos_variables').select('monto,medio,mes_periodo,created_at'),
+      sb.from('ajustes_saldo').select('*').order('created_at')
+    ]);
+    INGALL=hi.data||[];VARALL=hv.data||[];AJS=aj.error?[]:aj.data||[];
     if(!r[0].data) throw new Error('Tu usuario no tiene perfil todavía.');
     AJ=r[0].data;
     [FIJOS,ABALL,ING,VAR,AHO,METAS]=r.slice(1).map(x=>x.data||[]);
@@ -627,11 +740,32 @@ function rResumen(){
   ING.forEach(i=>add(i.medio,'in',N(i.monto)));VAR.forEach(v=>add(v.medio,'out',N(v.monto)));ABONOS.forEach(a=>add(a.medio,'out',N(a.monto_abonado)));capMes().forEach(a=>add(a.medio,'out',N(a.monto)));
   const metasMes=METAS.filter(m=>!m.cumplida&&m.mes_objetivo===p);
 
+  const ini=inicioMes(p),disp=disponibleHoy(),apa=apartado(),conoce=conocidoInicio(p);
+  const heroVal=p===P0?disp:conoce?ini+b:b;
   $('panel-resumen').innerHTML=`
+  <div class="two top-saldos">
+  ${p<=P0?`<div class="card hero">
+    <div class="hero-top">
+      <div>
+        <div class="hero-label">${p===P0?'Dinero disponible hoy':conoce?'Así cerró '+MO[M]:'Balance de '+MO[M]}</div>
+        <div class="big num ${heroVal<0?'neg':''}">${heroVal<0?'−':''}${COP(Math.abs(heroVal))}</div>
+        ${p===P0&&apa>0&&apa<=disp?`<div class="sub">De eso, ${COP(apa)} está apartado en ahorros y metas · libre <b class="num">${COP(disp-apa)}</b></div>`:''}
+        ${p===P0&&!cuentasConfiguradas()?`<div class="sub" style="margin-top:4px"><i class="ti ti-info-circle"></i> Calculado con lo que has registrado. Configura <b>Tus cuentas</b> para cuadrarlo con tus bancos.</div>`:''}
+        ${!conoce?`<div class="sub" style="margin-top:4px">Antes de configurar tus cuentas no se sabe con cuánto arrancaste este mes.</div>`:''}
+      </div>
+    </div>
+    <div class="hero-strip">
+      ${conoce?`<div><span>Arrancó ${MO[M].toLowerCase()} con</span><b class="num ${ini<0?'neg':''}">${ini<0?'−':''}${COP(Math.abs(ini))}</b></div>`:''}
+      <div><span>Entró</span><b class="num pos">+${COP(inc)}</b></div>
+      <div><span>Salió</span><b class="num neg">−${COP(exp)}</b></div>
+      <div><span>Balance del mes</span><b class="num ${b<0?'neg':'pos'}">${b<0?'−':'+'}${COP(Math.abs(b))}</b></div>
+    </div>
+  </div>`:''}
+  ${tarjetaCuentas()}
+  </div>
   <div class="grid">
-    ${mc('Ingresos reales',COP(inc),'var(--money-green)','<i class="ti ti-trending-up"></i> Lo que entró')}
-    ${mc('Egresos reales',COP(exp),'var(--expense-red)','<i class="ti ti-trending-down"></i> Fijos pagados + variables')}
-    ${mc('Balance',COP(b),b>=0?'var(--money-green)':'var(--expense-red)',b>=0?'<i class="ti ti-check"></i> Melo en caja':'<i class="ti ti-alert-triangle"></i> En déficit')}
+    ${mc('Ingresos del mes',COP(inc),'var(--money-green)','<i class="ti ti-trending-up"></i> Lo que entró')}
+    ${mc('Egresos del mes',COP(exp),'var(--expense-red)','<i class="ti ti-trending-down"></i> Fijos, variables y abonos')}
     ${mc('Fondo de ahorro',COP(tAhorro()),'var(--saving-purple)','<i class="ti ti-piggy-bank"></i> Sin contar metas')}
   </div>
   <div class="two">
@@ -659,7 +793,7 @@ function rResumen(){
         ${pl.vari>0?`<div style="margin-top:12px" class="sub">Llevas ${COP(varReal)} en variables (${usoVar}%)</div><div class="pbar"><div class="pbar-f" style="width:${usoVar}%;background:${usoVar>90?'var(--expense-red)':usoVar>70?'var(--accent-gold)':'var(--money-green)'}"></div></div>`:''}
       </div>
       <div class="card">
-        <h3><i class="ti ti-building-bank" style="color:var(--fixed-blue)"></i> Por dónde se movió la plata</h3>
+        <h3><i class="ti ti-building-bank" style="color:var(--fixed-blue)"></i> Por dónde se movió la plata en ${MO[M].toLowerCase()}</h3>
         ${Object.keys(med).length?Object.entries(med).map(([k,v])=>`<div class="row-item">
           <span style="display:flex;align-items:center;gap:8px">${svgM(k==='sin'?null:k,24)} ${k==='sin'?'Sin medio':MEDIOS[k].n}</span>
           <span class="num" style="text-align:right;font-size:13px"><span class="pos">+${COP(v.in)}</span> · <span class="neg">−${COP(v.out)}</span></span></div>`).join(''):'<p class="empty">Sin movimientos este mes.</p>'}
