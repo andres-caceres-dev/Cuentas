@@ -130,6 +130,9 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .cupo-top{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
 .cupo-top b{color:var(--text-main)}.cupo-top b.pos{color:var(--money-green)}
 .acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.grupo-head{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;cursor:pointer}
+.grupo-head:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
+.grupo-body{margin-top:12px}.grupo-body .fijo{background:var(--bg-input);margin-bottom:8px}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:640px;font-size:13.5px;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--border-color)}
@@ -251,7 +254,7 @@ const PM=()=>per(Y,M);        // mes que estás viendo
 let AJ={ingreso_esperado:0,extra_esperado:0,colchon_pct:5,medio_default:'nequi',dias_aviso:3};
 let FIJOS=[],ABONOS=[],ABALL=[],ABCAP=[],ING=[],VAR=[],AHO=[],METAS=[],ABONO_ID=null;
 let INGALL=[],VARALL=[],AJS=[],AJUSTAR=null,CONFIG_CUENTAS=false;
-let MONTOS=[],TARJ_EDIT=null,EXTRACTO_ID=null;   // tarjetas: valor del extracto de cada mes   // historial completo para saldos por cuenta
+let MONTOS=[],TARJ_EDIT=null,EXTRACTO_ID=null,GRUPO_TARJ_ABIERTO=false;   // tarjetas: valor del extracto de cada mes   // historial completo para saldos por cuenta
 let tab='resumen', chart=null, EDIT=null;
 const PICK={};
 
@@ -330,7 +333,7 @@ const diasPara=d=>Math.round((d-new Date(HOY.getFullYear(),HOY.getMonth(),HOY.ge
 const fechaCorta=d=>`${d.getDate()} ${MOc[d.getMonth()]}`;
 // Lo de "mes vencido" del mes pasado que sigue sin pagar (se muestra en el mes actual)
 // (solo desde el mes en que se activó el "mes vencido": lo anterior se pagó a la antigua)
-const delMesPasado=()=>{const ant=perAdd(P0,-1);return PM()!==P0?[]:FIJOS.filter(f=>f.vence_mes_siguiente&&(!f.vencido_desde||ant>=f.vencido_desde)&&activo(f,ant)&&restanteDe(f,ant)>0)};
+const delMesPasado=()=>{const ant=perAdd(P0,-1);return PM()!==P0?[]:FIJOS.filter(f=>!esTarjeta(f)&&f.vence_mes_siguiente&&(!f.vencido_desde||ant>=f.vencido_desde)&&activo(f,ant)&&restanteDe(f,ant)>0)};
 const avisoDe=f=>f.dias_aviso??N(AJ.dias_aviso);   // días antes de avisar: el del gasto o el general
 const intOrNull=v=>v===''?null:(Number.isFinite(parseInt(v))?parseInt(v):null);
 
@@ -550,6 +553,8 @@ async function fetchData(){
 }
 
 function render(){
+  // Vacía las pestañas ocultas: así ningún campo oculto tiene el mismo id que uno visible
+  document.querySelectorAll('.panel').forEach(p=>{if(p.id!=='panel-'+tab)p.innerHTML=''});
   ({resumen:rResumen,pagos:rPagos,movs:rMovs,metas:rMetas,tarjetas:rTarjetas,proy:rProy,ajustes:rAjustes})[tab]();
 }
 
@@ -629,7 +634,7 @@ function fijoCard(f,p=PM()){
     ${abs.length?`<div style="margin-top:8px">${lista}</div>`:''}
     ${caps.length?`<div style="margin-top:4px">${listaCap}</div>`:''}
     ${rest>0?`<div class="payrow"><span class="sub">Pagado con:</span>
-      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" title="Pagado con ${MEDIOS[k].n}" aria-label="Marcar ${esc(f.name)} pagado con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}','${p}')">${svgM(k,26)}</button>`).join('')}
+      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" title="Pagado con ${MEDIOS[k].n}" aria-label="Marcar ${esc(f.name)} pagado con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}','${p}',this)">${svgM(k,26)}</button>`).join('')}
       <input id="parc_${pid}" class="parc" type="number" inputmode="numeric" placeholder="¿Parcial? $" aria-label="Monto parcial (opcional)"></div>`:''}
     ${deuda&&ap&&saldo>0&&p===PM()?(ABONO_ID===String(f.id)?abonoForm(f):
       `<button class="btn-soft" style="margin-top:10px" onclick="abrirAbono('${id}')"><i class="ti ti-pig-money"></i> Abonar a capital</button>`):''}
@@ -690,8 +695,10 @@ async function rmAbonoCap(id){
   await q(sb.from('abonos_capital').delete().eq('id',id));toast('Abono deshecho');fetchData();
 }
 
-async function pagar(id,medio,per=PM()){
-  const parc=N($(`parc_${id}_${per}`)?.value)||null;
+async function pagar(id,medio,per=PM(),btn=null){
+  // El valor parcial se lee de la casilla que está junto al botón tocado
+  const casilla=btn?.closest('.payrow')?.querySelector('.parc')||$(`parc_${id}_${per}`);
+  const parc=N(casilla?.value)||null;
   const r=await q(sb.rpc('registrar_pago_fijo',{p_fijo:String(id),p_periodo:per,p_medio:medio,p_origen:'app',p_monto:parc}));
   toast(r.estado==='pagado'?`✓ ${r.nombre}: ${COP(r.monto)} con ${MEDIOS[medio].n}`:r.estado==='ya_pagado'?'Ya estaba pagado':'No se pudo: '+r.estado, r.estado!=='pagado'&&r.estado!=='ya_pagado');
   fetchData();
@@ -789,7 +796,8 @@ function rResumen(){
         ${unicosProximos().filter(f=>diasPara(venceDe(f,f.inicio_periodo)??new Date(9e15))<=Math.max(avisoDe(f),60)).map(f=>{const v=venceDe(f,f.inicio_periodo),d=v?diasPara(v):null;
           return `<div class="kv"><span><span class="badge" style="color:var(--accent);background:var(--accent-soft);border:0">Pago único</span> ${esc(f.name)}
             <span class="sub">· ${v?'hasta el '+fechaCorta(v)+' · faltan '+d+' días':'sin fecha'}</span></span><b class="num">${COP(cuotaDe(f,f.inicio_periodo))}</b></div>`}).join('')}
-        ${pend.length?pend.map(f=>fijoCard(f)).join(''):pasado.length?'':`<p class="empty"><i class="ti ti-confetti" style="font-size:28px;display:block;margin-bottom:6px;color:var(--money-green)"></i>${act.length?'¡Todo pagado este mes!':'Agrega tus gastos fijos en "Pagos del mes".'}</p>`}
+        ${grupoTarjetas(true)}
+        ${pend.length?pend.filter(f=>!esTarjeta(f)).map(f=>fijoCard(f)).join(''):pasado.length?'':`<p class="empty"><i class="ti ti-confetti" style="font-size:28px;display:block;margin-bottom:6px;color:var(--money-green)"></i>${act.length?'¡Todo pagado este mes!':'Agrega tus gastos fijos en "Pagos del mes".'}</p>`}
       </div>
       ${metasMes.length?`<div class="card" style="border-left:4px solid var(--accent-gold)"><h3><i class="ti ti-calendar-event" style="color:var(--accent-gold)"></i> Pagos grandes este mes</h3>
         ${metasMes.map(m=>{const x=metaInfo(m);return kv(esc(m.nombre),`${COP(m.valor)} <span class="sub">(ahorrado ${COP(x.ah)})</span>`)}).join('')}</div>`:''}
@@ -845,7 +853,7 @@ function rPagos(){
   ${pasado.length?`<div class="card" style="border-left:4px solid var(--accent-gold)"><h3><i class="ti ti-calendar-time" style="color:var(--accent-gold)"></i> Del mes pasado (mes vencido)</h3>
     ${pasado.map(f=>fijoCard(f,perAdd(P0,-1))).join('')}</div>`:''}
   <div class="card"><h3><i class="ti ti-list-check"></i> ${MO[M]} ${Y}</h3>
-    ${act.length?act.map(f=>fijoCard(f)).join(''):'<p class="empty">No hay gastos fijos para este mes.</p>'}</div>
+    ${act.length?act.filter(f=>!esTarjeta(f)).map(f=>fijoCard(f)).join('')+grupoTarjetas():'<p class="empty">No hay gastos fijos para este mes.</p>'}</div>
   <div class="card"><h3><i class="ti ti-calendar-dollar"></i> Pagos únicos que vienen</h3>
     <p class="sub" style="margin:-6px 0 12px">Cosas que se pagan <b>una sola vez</b> con fecha límite: derechos de grado, SOAT, matrícula, impuestos…
       Te recuerdo desde los días que elijas antes, aunque sea en otro mes. No te pide ahorrar mes a mes como las metas.</p>
@@ -993,6 +1001,29 @@ async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un mont
 async function rmAho(id){if(!confirm('¿Eliminar este aporte?'))return;await q(sb.from('ahorros').delete().eq('id',id));fetchData()}
 
 // =================== TARJETAS DE CRÉDITO ===================
+// Periodo que toca pagar ahora: si la tarjeta vence el mes siguiente y lo del mes pasado sigue sin pagar, es ese
+function periodoTarjeta(f){
+  const p=PM();if(p!==P0)return p;
+  const ant=perAdd(P0,-1);
+  return f.vence_mes_siguiente&&(!f.vencido_desde||ant>=f.vencido_desde)&&activo(f,ant)&&restanteDe(f,ant)>0?ant:p;
+}
+// Un solo renglón "Tarjetas de crédito" con el total de todas; al abrirlo se ve y paga cada una
+function grupoTarjetas(soloPend=false){
+  let items=FIJOS.filter(esTarjeta).map(f=>({f,p:periodoTarjeta(f)})).filter(x=>activo(x.f,x.p));
+  if(soloPend) items=items.filter(x=>restanteDe(x.f,x.p)>0);
+  if(!items.length) return '';
+  const total=items.reduce((s,x)=>s+cuotaDe(x.f,x.p),0),falta=items.reduce((s,x)=>s+restanteDe(x.f,x.p),0),ab=GRUPO_TARJ_ABIERTO;
+  return `<div class="fijo grupo ${falta===0?'ok':''}">
+    <button class="grupo-head" onclick="GRUPO_TARJ_ABIERTO=!GRUPO_TARJ_ABIERTO;render()" aria-expanded="${ab}">
+      <span class="fijo-ico"><i class="ti ti-credit-card"></i></span>
+      <span style="flex:1;min-width:0;text-align:left"><span class="fijo-n">Tarjetas de crédito</span>
+        <span class="sub" style="display:block">${items.length} tarjeta${items.length===1?'':'s'} · ${falta>0?'falta '+COP(falta):'todas pagadas ✓'}</span></span>
+      <span style="text-align:right"><b class="num" style="font-size:15px">${COP(total)}</b>
+        <span class="sub" style="display:block">${ab?'Ocultar':'Ver y pagar'} <i class="ti ti-chevron-${ab?'up':'down'}"></i></span></span>
+    </button>
+    ${ab?`<div class="grupo-body">${items.map(x=>fijoCard(x.f,x.p)).join('')}</div>`:''}
+  </div>`;
+}
 // Una tarjeta es un pago mensual (config_fijos.es_tarjeta) con cupo; el valor de cada mes sale del extracto (montos_mes)
 const esTarjeta=f=>!!f.es_tarjeta;
 function montoMes(f,p){return MONTOS.find(m=>String(m.id_gasto_fijo)===String(f.id)&&m.mes_periodo===p)}
@@ -1005,9 +1036,9 @@ function usoTarjeta(f){
   return{usado,disp:Math.max(0,cupo-usado),pct:cupo>0?Math.min(100,Math.round(usado/cupo*100)):0};
 }
 function rTarjetas(){
-  const p=PM(),T=FIJOS.filter(esTarjeta),usos=T.map(usoTarjeta),act=T.filter(f=>activo(f,p));
+  const p=PM(),T=FIJOS.filter(esTarjeta),usos=T.map(usoTarjeta),act=T.filter(f=>activo(f,periodoTarjeta(f)));
   const cupoT=T.reduce((s,f)=>s+N(f.cupo),0),usadoT=usos.filter(Boolean).reduce((s,u)=>s+u.usado,0),conUso=usos.some(Boolean);
-  const pagoT=act.reduce((s,f)=>s+cuotaDe(f,p),0),faltaT=act.reduce((s,f)=>s+restanteDe(f,p),0);
+  const pagoT=act.reduce((s,f)=>s+cuotaDe(f,periodoTarjeta(f)),0),faltaT=act.reduce((s,f)=>s+restanteDe(f,periodoTarjeta(f)),0);
   $('panel-tarjetas').innerHTML=`
   <div class="info"><i class="ti ti-credit-card"></i> Cada mes, cuando te llegue el extracto, toca <b>Actualizar extracto</b> y escribe cuánto vas a pagar
     (y la deuda total, si quieres ver tu cupo disponible). Te recuerdo la fecha límite por Telegram y correo, y al pagarla baja la cuenta con que la pagaste.</div>
@@ -1015,7 +1046,7 @@ function rTarjetas(){
     ${mc('Cupo total',COP(cupoT),'var(--fixed-blue)')}
     ${mc('Usado (aprox.)',conUso?COP(usadoT):'—','var(--expense-red)',conUso?'':'Falta la deuda del extracto')}
     ${mc('Disponible',conUso?COP(Math.max(0,cupoT-usadoT)):'—','var(--money-green)')}
-    ${mc(`Pagos de ${MO[M].toLowerCase()}`,COP(pagoT),'var(--accent)',faltaT>0?`Falta ${COP(faltaT)}`:'<i class="ti ti-check"></i> Todo pagado')}
+    ${mc('Pagos por hacer',COP(pagoT),'var(--accent)',faltaT>0?`Falta ${COP(faltaT)}`:'<i class="ti ti-check"></i> Todo pagado')}
   </div>`:''}
   <div class="card"><h3><i class="ti ti-credit-card"></i> Tus tarjetas</h3>
     ${T.length?T.map(tarjetaCard).join(''):'<p class="empty">Aún no tienes tarjetas. Agrega la primera abajo.</p>'}</div>
@@ -1031,12 +1062,13 @@ function rTarjetas(){
       <label class="f">Deuda total hoy (opcional)<input id="tDe" type="number" inputmode="numeric" placeholder="Para ver tu cupo disponible"></label>
       <label class="f">Pagar hasta (opcional)<input id="tH" type="month"></label>
     </div>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px;margin-top:10px"><input id="tMv" type="checkbox" checked> La fecha límite es del mes siguiente (el extracto de diciembre se paga en enero)</label>
     <div class="sub" style="margin:12px 0 6px">¿Con qué la pagas normalmente?</div>${picker('tarjeta')}
     <button class="btn-action" style="margin-top:12px" onclick="addTarjeta()"><i class="ti ti-plus"></i> Agregar tarjeta</button>
   </details></div>`;
 }
 function tarjetaCard(f){
-  const p=PM(),ap=activo(f,p),u=usoTarjeta(f),mm=montoMes(f,p),cuota=cuotaDe(f,p),pag=pagadoDe(f,p),rest=ap?Math.max(0,cuota-pag):-1,id=esc(f.id);
+  const p=periodoTarjeta(f),ap=activo(f,p),u=usoTarjeta(f),mm=montoMes(f,p),cuota=cuotaDe(f,p),pag=pagadoDe(f,p),rest=ap?Math.max(0,cuota-pag):-1,id=esc(f.id);
   const st=ap?estado(f,p,rest):{t:f.hasta_periodo&&p>f.hasta_periodo?'Terminó':'No aplica este mes',c:'var(--text-muted)'};
   const color=u?(u.pct>=90?'var(--expense-red)':u.pct>=70?'var(--accent-gold)':'var(--money-green)'):'var(--border-strong)';
   const abs=abonosDe(f,p).map(a=>`<div class="row-item" style="padding:6px 0">
@@ -1048,7 +1080,7 @@ function tarjetaCard(f){
       <div class="fijo-ico"><i class="ti ti-credit-card"></i></div>
       <div style="flex:1;min-width:0">
         <div class="fijo-n">${esc(f.name)}</div>
-        <div class="sub" style="margin-top:2px">${f.dia_pago?'Paga hasta el '+f.dia_pago+' de cada mes':'<span style="color:var(--accent-gold)">sin fecha límite</span>'}${f.hasta_periodo?' · hasta '+perNom(f.hasta_periodo):''}
+        <div class="sub" style="margin-top:2px">${f.dia_pago?'Paga hasta el '+f.dia_pago+(f.vence_mes_siguiente?' del mes siguiente':' de cada mes'):'<span style="color:var(--accent-gold)">sin fecha límite</span>'}${f.hasta_periodo?' · hasta '+perNom(f.hasta_periodo):''}
           ${f.medio_pago?` · ${svgM(f.medio_pago,16)} ${MEDIOS[f.medio_pago].n}`:''}</div>
       </div>
       <div style="text-align:right">
@@ -1061,21 +1093,21 @@ function tarjetaCard(f){
       <div class="cupo-top"><span>Cupo <b class="num">${COP(f.cupo)}</b></span>
         <span>${u?`Usado ≈ <b class="num">${COP(u.usado)}</b> · Disponible <b class="num pos">${COP(u.disp)}</b>`:'Escribe la deuda total en el extracto para ver el disponible'}</span></div>
       <div class="pbar"><div class="pbar-f" style="width:${u?u.pct:0}%;background:${color}"></div></div></div>`:''}
-    ${ap?`<div class="sub" style="margin-top:10px">${mm?`<i class="ti ti-file-invoice"></i> Pago de ${MO[M].toLowerCase()} según el extracto`
-      :`<span style="color:var(--accent-gold)"><i class="ti ti-alert-circle"></i> Valor aproximado: actualiza el extracto de ${MO[M].toLowerCase()}</span>`}${pag>0&&rest>0?` · abonado ${COP(pag)}, falta ${COP(rest)}`:''}</div>`:''}
+    ${ap?`<div class="sub" style="margin-top:10px">${mm?`<i class="ti ti-file-invoice"></i> Extracto de ${perNom(p)}${p!==PM()?' (se paga este mes)':''}`
+      :`<span style="color:var(--accent-gold)"><i class="ti ti-alert-circle"></i> Valor aproximado: actualiza el extracto de ${perNom(p)}</span>`}${pag>0&&rest>0?` · abonado ${COP(pag)}, falta ${COP(rest)}`:''}</div>`:''}
     ${abs?`<div style="margin-top:6px">${abs}</div>`:''}
     ${rest>0?`<div class="payrow"><span class="sub">Pagado con:</span>
-      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" aria-label="Marcar ${esc(f.name)} pagada con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}','${p}')">${svgM(k,26)}</button>`).join('')}
+      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" aria-label="Marcar ${esc(f.name)} pagada con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}','${p}',this)">${svgM(k,26)}</button>`).join('')}
       <input id="parc_${id}_${p}" class="parc" type="number" inputmode="numeric" placeholder="¿Otro valor? $" aria-label="Valor pagado (si es distinto)"></div>`:''}
     ${EXTRACTO_ID===String(f.id)?formExtracto(f):TARJ_EDIT===String(f.id)?formTarjeta(f):
       `<div class="acciones"><button class="btn-soft" onclick="EXTRACTO_ID='${id}';TARJ_EDIT=null;render()"><i class="ti ti-file-invoice"></i> Actualizar extracto</button></div>`}
   </div>`;
 }
 function formExtracto(f){
-  const id=esc(f.id),mm=montoMes(f,PM());
+  const id=esc(f.id),pe=periodoTarjeta(f),mm=montoMes(f,pe);
   return `<div class="abono"><h4><i class="ti ti-file-invoice"></i> Extracto · ${esc(f.name)}</h4>
     <div class="form-row">
-      <label class="f">Mes<input id="ex_m" type="month" value="${perToMonth(PM())}"></label>
+      <label class="f">Mes del extracto<input id="ex_m" type="month" value="${perToMonth(pe)}"></label>
       <label class="f">¿Cuánto vas a pagar?<input id="ex_v" type="number" inputmode="numeric" placeholder="Pago mínimo o total" value="${mm?N(mm.valor):''}"></label>
       <label class="f">Deuda total de la tarjeta (opcional)<input id="ex_d" type="number" inputmode="numeric" placeholder="Para el cupo disponible" value="${mm&&mm.deuda_total!=null?N(mm.deuda_total):''}"></label>
     </div>
@@ -1093,6 +1125,7 @@ function formTarjeta(f){
     <label class="f">Pago aproximado (si no hay extracto)<input id="tE_a" type="number" inputmode="numeric" value="${N(f.amount)}"></label>
     <label class="f">Pagar hasta (opcional)<input id="tE_h" type="month" value="${perToMonth(f.hasta_periodo)}"></label>
     <label class="f">La pagas con<select id="tE_m"><option value="">—</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===f.medio_pago?'selected':''}>${MEDIOS[k].n}</option>`).join('')}</select></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px;min-height:42px"><input id="tE_mv" type="checkbox" ${f.vence_mes_siguiente?'checked':''}> Fecha límite del mes siguiente</label>
     <label class="f" style="flex-direction:row;align-items:center;gap:8px;min-height:42px"><input id="tE_no" type="checkbox" ${f.notificar!==false?'checked':''}> Recordarme por Telegram/correo</label>
     <div class="acciones" style="width:100%"><button class="btn-action" onclick="saveTarjeta('${id}')"><i class="ti ti-device-floppy"></i> Guardar</button>
       <button class="btn-ghost" onclick="TARJ_EDIT=null;render()">Cancelar</button>
@@ -1104,14 +1137,15 @@ async function addTarjeta(){
   if(!d) return toast('Escribe el día límite de pago',true);
   if(!(v>0)) return toast('Escribe cuánto vas a pagar este mes',true);
   const fila=await q(sb.from('config_fijos').insert([{user_id:UID,name:n,amount:v,category:'Deudas',dia_pago:d,dias_aviso:intOrNull(val('tAv')),
-    medio_pago:PICK.tarjeta||null,es_tarjeta:true,cupo,hasta_periodo:monthToPer(val('tH')),notificar:true}]).select('id').single());
+    medio_pago:PICK.tarjeta||null,es_tarjeta:true,cupo,hasta_periodo:monthToPer(val('tH')),vence_mes_siguiente:$('tMv').checked,vencido_desde:$('tMv').checked?P0:null,notificar:true}]).select('id').single());
   await q(sb.from('montos_mes').insert([{user_id:UID,id_gasto_fijo:fila.id,mes_periodo:P0,valor:v,deuda_total:deuda}]));
   toast('✓ Tarjeta agregada');fetchData();
 }
 async function saveTarjeta(id){
   if(!val('tE_n')) return toast('Escribe el nombre',true);
   await q(sb.from('config_fijos').update({name:val('tE_n'),cupo:N(val('tE_c'))||null,dia_pago:parseInt(val('tE_d'))||null,dias_aviso:intOrNull(val('tE_av')),
-    amount:N(val('tE_a')),hasta_periodo:monthToPer(val('tE_h')),medio_pago:val('tE_m')||null,notificar:$('tE_no').checked}).eq('id',id));
+    amount:N(val('tE_a')),hasta_periodo:monthToPer(val('tE_h')),medio_pago:val('tE_m')||null,notificar:$('tE_no').checked,
+    vence_mes_siguiente:$('tE_mv').checked,vencido_desde:$('tE_mv').checked?(FIJOS.find(x=>String(x.id)===String(id))?.vencido_desde||P0):null}).eq('id',id));
   TARJ_EDIT=null;toast('Guardado');fetchData();
 }
 async function guardarExtracto(id){
@@ -1239,14 +1273,19 @@ function descargarAtajos(){
   const sel=(l,v)=>JSON.stringify({labels:l,values:v,multi_select:'false',separator:','});
   const nombres=[...new Set(FIJOS.filter(f=>f.activo!==false).map(f=>f.name))];
   // Variables con prefijo mb_ para no chocar con variables viejas que tengas en HTTP Shortcuts
-  const ids={fijo:uidFijo('var:fijo'),medio:uidFijo('var:medio'),monto:uidFijo('var:monto'),desc:uidFijo('var:desc'),cat:uidFijo('var:cat')};
+  const tarj=[...new Set(FIJOS.filter(f=>esTarjeta(f)&&f.activo!==false).map(f=>f.name))];
+  const ids={tarj:uidFijo('var:tarjeta'),valor:uidFijo('var:valor'),deuda:uidFijo('var:deuda'),fijo:uidFijo('var:fijo'),medio:uidFijo('var:medio'),monto:uidFijo('var:monto'),desc:uidFijo('var:desc'),cat:uidFijo('var:cat')};
   const M=Object.keys(MEDIOS);
   const variables=[
     ...(nombres.length?[{id:ids.fijo,key:'mb_fijo',type:'select',title:'¿Qué pagaste?',jsonEncode:true,data:sel(nombres,nombres)}]:[]),
     {id:ids.medio,key:'mb_medio',type:'select',title:'¿Por dónde? (banco o efectivo)',jsonEncode:true,data:sel(M.map(k=>MEDIOS[k].n),M)},
     {id:ids.monto,key:'mb_monto',type:'number',title:'¿Cuánto? (solo números)',jsonEncode:true},
     {id:ids.desc,key:'mb_descripcion',type:'text',title:'¿En qué? (ej. Almuerzo)',jsonEncode:true},
-    {id:ids.cat,key:'mb_categoria',type:'select',title:'¿Qué categoría?',jsonEncode:true,data:sel(CATS,CATS)}
+    {id:ids.cat,key:'mb_categoria',type:'select',title:'¿Qué categoría?',jsonEncode:true,data:sel(CATS,CATS)},
+    ...(tarj.length?[
+      {id:ids.tarj,key:'mb_tarjeta',type:'select',title:'¿Qué tarjeta?',jsonEncode:true,data:sel(tarj,tarj)},
+      {id:ids.valor,key:'mb_valor_mes',type:'number',title:'¿Cuánto vas a pagar este mes?',jsonEncode:true},
+      {id:ids.deuda,key:'mb_deuda',type:'number',title:'Deuda total (opcional: déjalo vacío)',jsonEncode:true}]:[])
   ];
   const v=k=>`{{${ids[k]}}}`;
   // La clave va escrita directo en el encabezado: no depende de ninguna variable
@@ -1257,6 +1296,7 @@ function descargarAtajos(){
     atajo('Pagos del mes','GET',null,'dialog'),
     atajo('Registrar gasto','POST',`{"tipo":"gasto","monto":"${v('monto')}","descripcion":"${v('desc')}","categoria":"${v('cat')}","medio":"${v('medio')}"}`,'toast'),
     atajo('Registrar ingreso','POST',`{"tipo":"ingreso","monto":"${v('monto')}","descripcion":"${v('desc')}","medio":"${v('medio')}"}`,'toast'),
+    ...(tarj.length?[atajo('Actualizar tarjeta','POST',`{"tipo":"extracto","tarjeta":"${v('tarj')}","valor":"${v('valor')}","deuda":"${v('deuda')}"}`,'toast')]:[]),
     ...(nombres.length?[atajo('Pagar','POST',`{"fijo":"${v('fijo')}","medio":"${v('medio')}"}`,'toast')]:[]),
     ...nombres.map(n=>atajo('Pagué '+n,'POST',JSON.stringify({fijo:n}),'toast'))
   ];
