@@ -120,6 +120,8 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .hero-strip span{font-size:12px;color:var(--text-muted)}
 .hero-strip b{font-size:16px}
 .top-saldos{align-items:start}.top-saldos>.card{margin-bottom:0}.top-saldos{margin-bottom:16px}
+.desglose{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:8px;font-size:13px}
+.desglose>div{display:flex;flex-direction:column}.desglose span{color:var(--text-muted);font-size:12px}
 .cuenta-in{display:flex;align-items:center;gap:10px;padding:6px 0;font-size:14px}
 .cuenta-in span{flex:1}
 .cuenta-in input{width:150px;flex:0 0 auto}
@@ -407,7 +409,11 @@ function inicioMes(p){
 function perConfig(){const c=AJS.filter(a=>a.tipo==='inicial').map(a=>ts(a.created_at));if(!c.length)return null;const d=new Date(Math.min(...c));return per(d.getFullYear(),d.getMonth())}
 const conocidoInicio=p=>!cuentasConfiguradas()||p>=perConfig();
 // Plata apartada en ahorros y metas (sigue estando en tus cuentas)
-const apartado=()=>AHO.reduce((s,a)=>s+N(a.monto),0);
+// Lo de metas ya pagadas ("Ya la pagué") no cuenta: esa plata ya se gastó
+const metaViva=a=>!a.meta_id||METAS.some(m=>m.id===a.meta_id&&!m.cumplida);
+const apartadoFondo=()=>AHO.filter(a=>!a.meta_id).reduce((s,a)=>s+N(a.monto),0);
+const apartadoMetas=()=>AHO.filter(a=>a.meta_id&&metaViva(a)).reduce((s,a)=>s+N(a.monto),0);
+const apartado=()=>apartadoFondo()+apartadoMetas();
 
 // Selector de la cuenta de donde sale la plata de un ahorro (recuerda la última elegida)
 let ORIGEN_AHO='';
@@ -773,15 +779,22 @@ function rResumen(){
   const metasMes=METAS.filter(m=>!m.cumplida&&m.mes_objetivo===p);
 
   const ini=inicioMes(p),disp=disponibleHoy(),apa=apartado(),conoce=conocidoInicio(p);
-  const heroVal=p===P0?disp:conoce?ini+b:b;
+  // Hoy: lo grande es lo LIBRE para gastar (tus cuentas menos lo apartado en ahorros y metas)
+  const libre=disp-apa,apF=apartadoFondo(),apM=apartadoMetas();
+  const heroVal=p===P0?libre:conoce?ini+b:b;
   $('panel-resumen').innerHTML=`
   <div class="two top-saldos">
   ${p<=P0?`<div class="card hero">
     <div class="hero-top">
       <div>
-        <div class="hero-label">${p===P0?'Dinero disponible hoy':conoce?'Así cerró '+MO[M]:'Balance de '+MO[M]}</div>
+        <div class="hero-label">${p===P0?(apa>0?'Libre para gastar hoy':'Dinero disponible hoy'):conoce?'Así cerró '+MO[M]:'Balance de '+MO[M]}</div>
         <div class="big num ${heroVal<0?'neg':''}">${heroVal<0?'−':''}${COP(Math.abs(heroVal))}</div>
-        ${p===P0&&apa>0&&apa<=disp?`<div class="sub">De eso, ${COP(apa)} está apartado en ahorros y metas · libre <b class="num">${COP(disp-apa)}</b></div>`:''}
+        ${p===P0&&apa>0?`<div class="desglose">
+          <div><span>En tus cuentas</span><b class="num">${COP(disp)}</b></div>
+          ${apF?`<div><span>Fondo de emergencia</span><b class="num">−${COP(apF)}</b></div>`:''}
+          ${apM?`<div><span>Ahorro de metas</span><b class="num">−${COP(apM)}</b></div>`:''}
+        </div>
+        ${libre<0?`<div class="alert">Lo que tienes registrado como ahorrado (${COP(apa)}) es más de lo que hay en tus cuentas. Revisa en <b>Metas y ahorro</b> si hay ahorros viejos o repetidos, o cuadra tus cuentas con <b>Ajustar</b>.</div>`:''}`:''}
         ${p===P0&&!cuentasConfiguradas()?`<div class="sub" style="margin-top:4px"><i class="ti ti-info-circle"></i> Calculado con lo que has registrado. Configura <b>Tus cuentas</b> para cuadrarlo con tus bancos.</div>`:''}
         ${!conoce?`<div class="sub" style="margin-top:4px">Antes de configurar tus cuentas no se sabe con cuánto arrancaste este mes.</div>`:''}
       </div>
