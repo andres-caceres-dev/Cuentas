@@ -130,6 +130,7 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .cupo-top{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
 .cupo-top b{color:var(--text-main)}.cupo-top b.pos{color:var(--money-green)}
 .acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+select.origen{min-height:46px;max-width:100%}
 .grupo-head{all:unset;box-sizing:border-box;display:flex;gap:12px;align-items:center;width:100%;cursor:pointer}
 .grupo-head:focus-visible{outline:2px solid var(--accent);outline-offset:4px;border-radius:10px}
 .grupo-body{margin-top:12px}.grupo-body .fijo{background:var(--bg-input);margin-bottom:8px}
@@ -370,7 +371,11 @@ function movimientosTodos(){
     ...INGALL.map(i=>({v:N(i.monto),medio:i.medio,per:i.mes_periodo,t:ts(i.created_at)})),
     ...VARALL.map(g=>({v:-N(g.monto),medio:g.medio,per:g.mes_periodo,t:ts(g.created_at)})),
     ...ABALL.map(a=>({v:-N(a.monto_abonado),medio:a.medio,per:a.mes_periodo,t:ts(a.created_at)})),
-    ...ABCAP.map(a=>({v:-N(a.monto),medio:a.medio,per:perDeFecha(a.fecha),t:ts(a.created_at)}))
+    ...ABCAP.map(a=>({v:-N(a.monto),medio:a.medio,per:perDeFecha(a.fecha),t:ts(a.created_at)})),
+    // Ahorros: mueven plata de una cuenta a otra (el total no cambia). Sin cuenta de origen no se mueve nada.
+    ...AHO.filter(a=>a.medio_origen&&a.medio_origen!==a.medio).flatMap(a=>[
+      {v:-N(a.monto),medio:a.medio_origen,per:a.mes_periodo,t:ts(a.created_at)},
+      {v:N(a.monto),medio:a.medio,per:a.mes_periodo,t:ts(a.created_at)}])
   ];
 }
 const cuentasConfiguradas=()=>AJS.some(a=>a.tipo==='inicial');
@@ -403,6 +408,14 @@ function perConfig(){const c=AJS.filter(a=>a.tipo==='inicial').map(a=>ts(a.creat
 const conocidoInicio=p=>!cuentasConfiguradas()||p>=perConfig();
 // Plata apartada en ahorros y metas (sigue estando en tus cuentas)
 const apartado=()=>AHO.reduce((s,a)=>s+N(a.monto),0);
+
+// Selector de la cuenta de donde sale la plata de un ahorro (recuerda la última elegida)
+let ORIGEN_AHO='';
+function selOrigen(id){
+  return `<select id="${id}" class="origen" aria-label="Cuenta de donde sale la plata" onchange="ORIGEN_AHO=this.value">
+    <option value="">Ya estaba en esa cuenta</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===ORIGEN_AHO?'selected':''}>Sale de ${MEDIOS[k].n}</option>`).join('')}</select>`;
+}
+const flecha=a=>a.medio_origen&&a.medio_origen!==a.medio?`${svgM(a.medio_origen,18)} → ${svgM(a.medio,18)}`:svgM(a.medio,22);
 
 // ----- Tarjeta "Tus cuentas": configurar, ver saldos y ajustar -----
 function tarjetaCuentas(){
@@ -972,16 +985,17 @@ function rMetas(){
     <div class="pbar"><div class="pbar-f" style="width:${x.pct}%;background:var(--saving-purple)"></div></div>
     <div class="sub" style="margin-top:4px">Ahorrado ${COP(x.ah)} (${x.pct}%) · falta ${COP(x.falta)}</div>
     <div class="payrow"><input id="ma_${id}" class="parc" type="number" inputmode="numeric" placeholder="${Math.round(x.mensual)||'Monto'}" aria-label="Monto a guardar">
-      <span class="sub">guardado en:</span>${Object.keys(MEDIOS).map(k=>`<button class="mbtn" title="Guardar en ${MEDIOS[k].n}" onclick="abonarMeta('${id}','${k}',${Math.round(x.mensual)})">${svgM(k,24)}</button>`).join('')}
+      ${selOrigen('mo_'+id)}<span class="sub">y queda en:</span>${Object.keys(MEDIOS).map(k=>`<button class="mbtn" title="Guardar en ${MEDIOS[k].n}" onclick="abonarMeta('${id}','${k}',${Math.round(x.mensual)})">${svgM(k,24)}</button>`).join('')}
       <span style="margin-left:auto;display:flex;gap:6px"><button class="btn-ghost" onclick="cumplirMeta('${id}')"><i class="ti ti-check"></i> Ya la pagué</button>
       <button class="btn-del" aria-label="Eliminar meta" onclick="rmMeta('${id}')"><i class="ti ti-trash"></i></button></span></div>
   </div>`}).join(''):'<div class="card"><p class="empty">Sin metas. Crea una arriba.</p></div>'}
   <div class="card" style="border-left:4px solid var(--money-green)"><h3><i class="ti ti-shield-checkered" style="color:var(--money-green)"></i> Fondo de emergencia</h3>
     <p class="sub" style="margin:0 0 10px">Lo ideal: entre ${COP(ref*3)} (3 meses) y ${COP(ref*6)} (6 meses). ${meses>=3?'<b class="pos">✓ ¡Estás blindado!</b>':`Te faltan ${COP(Math.max(0,ref*3-fondo))} para el mínimo.`}</p>
     <div class="form-row"><input id="sA" type="number" inputmode="numeric" placeholder="¿Cuánto guardas hoy? $"></div>
-    <div class="sub" style="margin:12px 0 6px">¿Dónde lo guardas?</div>${picker('aho')}
+    <div class="sub" style="margin:12px 0 6px">¿De dónde sale la plata?</div>${selOrigen('sO')}
+    <div class="sub" style="margin:12px 0 6px">¿Dónde queda guardada?</div>${picker('aho')}
     <button class="btn-action" style="margin-top:12px" onclick="depS()"><i class="ti ti-pig-money"></i> Guardar</button>
-    ${logFondo.length?`<div style="margin-top:14px">${logFondo.map(a=>`<div class="row-item"><span style="display:flex;align-items:center;gap:8px;font-size:13px">${svgM(a.medio,22)} ${perNom(a.mes_periodo)}</span>
+    ${logFondo.length?`<div style="margin-top:14px">${logFondo.map(a=>`<div class="row-item"><span style="display:flex;align-items:center;gap:8px;font-size:13px">${flecha(a)} ${perNom(a.mes_periodo)}</span>
       <span style="display:flex;gap:8px;align-items:center"><b class="num" style="color:var(--saving-purple)">+${COP(a.monto)}</b><button class="btn-del" aria-label="Eliminar" onclick="rmAho('${esc(a.id)}')"><i class="ti ti-trash"></i></button></span></div>`).join('')}</div>`:''}
   </div>
   ${hechas.length?`<div class="card"><h3 class="sub"><i class="ti ti-circle-check"></i> Metas cumplidas</h3>${hechas.map(m=>kv(esc(m.nombre)+' · '+perNom(m.mes_objetivo),`${COP(m.valor)} <button class="btn-del" aria-label="Eliminar" onclick="rmMeta('${esc(m.id)}')"><i class="ti ti-trash"></i></button>`)).join('')}</div>`:''}`;
@@ -993,11 +1007,18 @@ async function addMeta(){
 }
 async function abonarMeta(id,medio,sug){
   const v=N($('ma_'+id)?.value)||sug;if(v<=0) return toast('Escribe cuánto guardaste',true);
-  await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:P0,medio,meta_id:id}]));toast(`✓ ${COP(v)} guardados en ${MEDIOS[medio].n}`);fetchData();
+  const origen=val('mo_'+id)||null;
+  await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:P0,medio,meta_id:id,medio_origen:origen===medio?null:origen}]));
+  toast(`✓ ${COP(v)} guardados en ${MEDIOS[medio].n}${origen&&origen!==medio?' (salió de '+MEDIOS[origen].n+')':''}`);fetchData();
 }
 async function cumplirMeta(id){if(!confirm('¿Marcar esta meta como pagada?'))return;await q(sb.from('metas').update({cumplida:true}).eq('id',id));fetchData()}
 async function rmMeta(id){if(!confirm('¿Eliminar esta meta? Lo ahorrado queda en el fondo general.'))return;await q(sb.from('metas').delete().eq('id',id));fetchData()}
-async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:PM(),medio:PICK.aho}]));toast('Guardado en el fondo');fetchData()}
+async function depS(){
+  const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);
+  const origen=val('sO')||null,destino=PICK.aho;
+  await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:PM(),medio:destino,medio_origen:origen===destino?null:origen}]));
+  toast(`✓ ${COP(v)} guardados${origen&&origen!==destino?' · '+MEDIOS[origen].n+' → '+MEDIOS[destino].n:''}`);fetchData();
+}
 async function rmAho(id){if(!confirm('¿Eliminar este aporte?'))return;await q(sb.from('ahorros').delete().eq('id',id));fetchData()}
 
 // =================== TARJETAS DE CRÉDITO ===================
