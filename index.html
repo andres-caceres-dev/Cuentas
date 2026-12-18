@@ -125,6 +125,11 @@ code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;ba
 .cuenta-in input{width:150px;flex:0 0 auto}
 .ajuste{display:flex;gap:10px;flex-wrap:wrap;padding:12px;margin:4px 0 8px;border-radius:12px;background:var(--bg-input)}
 .credito{padding:12px 0;border-bottom:1px solid var(--border-color)}.credito:last-child{border-bottom:0}
+/* tarjetas de crédito */
+.cupo{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--bg-input)}
+.cupo-top{display:flex;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;font-size:13px;color:var(--text-muted)}
+.cupo-top b{color:var(--text-main)}.cupo-top b.pos{color:var(--money-green)}
+.acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .tbl{overflow-x:auto}
 table{border-collapse:collapse;width:100%;min-width:640px;font-size:13.5px;font-variant-numeric:tabular-nums}
 th,td{text-align:right;padding:9px 8px;border-bottom:1px solid var(--border-color)}
@@ -189,6 +194,7 @@ details summary{cursor:pointer;font-family:var(--serif);font-weight:600;font-siz
     <button class="tab-btn" data-tab="pagos" role="tab"><i class="ti ti-checklist"></i>Pagos del mes</button>
     <button class="tab-btn" data-tab="movs" role="tab"><i class="ti ti-arrows-exchange"></i>Movimientos</button>
     <button class="tab-btn" data-tab="metas" role="tab"><i class="ti ti-target-arrow"></i>Metas y ahorro</button>
+    <button class="tab-btn" data-tab="tarjetas" role="tab"><i class="ti ti-credit-card"></i>Tarjetas</button>
     <button class="tab-btn" data-tab="proy" role="tab"><i class="ti ti-calendar-stats"></i>Proyección</button>
     <button class="tab-btn" data-tab="ajustes" role="tab"><i class="ti ti-settings"></i>Ajustes</button>
   </div>
@@ -197,6 +203,7 @@ details summary{cursor:pointer;font-family:var(--serif);font-weight:600;font-siz
   <div id="panel-pagos" class="panel" role="tabpanel"></div>
   <div id="panel-movs" class="panel" role="tabpanel"></div>
   <div id="panel-metas" class="panel" role="tabpanel"></div>
+  <div id="panel-tarjetas" class="panel" role="tabpanel"></div>
   <div id="panel-proy" class="panel" role="tabpanel"></div>
   <div id="panel-ajustes" class="panel" role="tabpanel"></div>
 </div>
@@ -243,7 +250,8 @@ const P0=per(Y,M);            // mes real de hoy
 const PM=()=>per(Y,M);        // mes que estás viendo
 let AJ={ingreso_esperado:0,extra_esperado:0,colchon_pct:5,medio_default:'nequi',dias_aviso:3};
 let FIJOS=[],ABONOS=[],ABALL=[],ABCAP=[],ING=[],VAR=[],AHO=[],METAS=[],ABONO_ID=null;
-let INGALL=[],VARALL=[],AJS=[],AJUSTAR=null,CONFIG_CUENTAS=false;   // historial completo para saldos por cuenta
+let INGALL=[],VARALL=[],AJS=[],AJUSTAR=null,CONFIG_CUENTAS=false;
+let MONTOS=[],TARJ_EDIT=null,EXTRACTO_ID=null;   // tarjetas: valor del extracto de cada mes   // historial completo para saldos por cuenta
 let tab='resumen', chart=null, EDIT=null;
 const PICK={};
 
@@ -268,6 +276,7 @@ function busy(on){$('dot').className='dot'+(on?' busy':'');$('syncTxt').textCont
 // Un fijo aplica en un mes si no tiene cuotas o si el mes está dentro de sus cuotas
 function activo(f,p){
   if(f.activo===false) return false;
+  if(f.hasta_periodo && p>f.hasta_periodo) return false;   // "pagar hasta" (tarjetas)
   if(!f.inicio_periodo) return true;
   const d=perDiff(f.inicio_periodo,p);
   if(d<0) return false;
@@ -289,6 +298,7 @@ const unicosProximos=()=>FIJOS.filter(f=>esUnico(f)&&f.activo!==false&&f.inicio_
 const capDe=f=>ABCAP.filter(a=>String(a.id_gasto_fijo)===String(f.id));
 // Cuota del mes: la del último abono a capital que ya aplica, o la que escribiste
 function cuotaDe(f,p=PM()){
+  const mm=montoMes(f,p);if(mm) return N(mm.valor);   // valor del extracto de ese mes
   const ult=capDe(f).filter(a=>a.desde_periodo<=p).sort((a,b)=>a.desde_periodo===b.desde_periodo?String(a.created_at).localeCompare(String(b.created_at)):a.desde_periodo.localeCompare(b.desde_periodo)).pop();
   return ult?N(ult.cuota_nueva):N(f.amount);
 }
@@ -491,6 +501,7 @@ function iniciarApp(){
     .on('postgres_changes',{event:'*',schema:'public',table:'gastos_variables'},refrescar)
     .on('postgres_changes',{event:'*',schema:'public',table:'abonos_capital'},refrescar)
     .on('postgres_changes',{event:'*',schema:'public',table:'ajustes_saldo'},refrescar)
+    .on('postgres_changes',{event:'*',schema:'public',table:'montos_mes'},refrescar)
     .subscribe();
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)refrescar()});
   fetchData();
@@ -522,6 +533,7 @@ async function fetchData(){
       sb.from('ajustes_saldo').select('*').order('created_at')
     ]);
     INGALL=hi.data||[];VARALL=hv.data||[];AJS=aj.error?[]:aj.data||[];
+    const mm=await sb.from('montos_mes').select('*');MONTOS=mm.error?[]:mm.data||[];   // SQL 008
     if(!r[0].data) throw new Error('Tu usuario no tiene perfil todavía.');
     AJ=r[0].data;
     [FIJOS,ABALL,ING,VAR,AHO,METAS]=r.slice(1).map(x=>x.data||[]);
@@ -538,7 +550,7 @@ async function fetchData(){
 }
 
 function render(){
-  ({resumen:rResumen,pagos:rPagos,movs:rMovs,metas:rMetas,proy:rProy,ajustes:rAjustes})[tab]();
+  ({resumen:rResumen,pagos:rPagos,movs:rMovs,metas:rMetas,tarjetas:rTarjetas,proy:rProy,ajustes:rAjustes})[tab]();
 }
 
 function mc(label,v,color,sub=''){
@@ -598,7 +610,7 @@ function fijoCard(f,p=PM()){
       <div style="flex:1;min-width:0">
         <div class="fijo-n">${esc(f.name)} ${f.notificar===false?'<i class="ti ti-bell-off sub" title="Sin recordatorio"></i>':''}</div>
         <div class="sub" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px">
-          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${v?` · hasta el ${fechaCorta(v)}${f.vence_mes_siguiente?' (mes vencido)':''} · <i class="ti ti-bell"></i> ${avisoDe(f)}d antes`:' · <span style="color:var(--accent-gold)">sin fecha límite</span>'}${esUnico(f)?' · <span class="badge" style="color:var(--accent);background:var(--accent-soft);border:0">Pago único</span>':ap&&cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
+          ${f.medio_pago?svgM(f.medio_pago,16):''}${esc(f.category)}${v?` · hasta el ${fechaCorta(v)}${f.vence_mes_siguiente?' (mes vencido)':''} · <i class="ti ti-bell"></i> ${avisoDe(f)}d antes`:' · <span style="color:var(--accent-gold)">sin fecha límite</span>'}${f.es_tarjeta?' · <span class="badge" style="color:var(--fixed-blue);background:var(--bg-input);border:0">💳 Tarjeta</span>':esUnico(f)?' · <span class="badge" style="color:var(--accent);background:var(--accent-soft);border:0">Pago único</span>':ap&&cuotaTxt(f,p)?' · '+cuotaTxt(f,p):''}
         </div>
         ${p!==PM()&&!esUnico(f)?`<div class="sub" style="color:var(--accent-gold);margin-top:2px"><i class="ti ti-calendar-time"></i> Corresponde a ${perNom(p)}</div>`:''}
         ${esUnico(f)&&v&&rest>0&&diasPara(v)>avisoDe(f)?`<div class="sub" style="margin-top:2px"><i class="ti ti-hourglass"></i> Faltan ${diasPara(v)} días · te aviso desde el ${fechaCorta(new Date(v.getFullYear(),v.getMonth(),v.getDate()-avisoDe(f)))}</div>`:''}
@@ -979,6 +991,138 @@ async function cumplirMeta(id){if(!confirm('¿Marcar esta meta como pagada?'))re
 async function rmMeta(id){if(!confirm('¿Eliminar esta meta? Lo ahorrado queda en el fondo general.'))return;await q(sb.from('metas').delete().eq('id',id));fetchData()}
 async function depS(){const v=N(val('sA'));if(v<=0)return toast('Escribe un monto',true);await q(sb.from('ahorros').insert([{user_id:UID,monto:v,mes_periodo:PM(),medio:PICK.aho}]));toast('Guardado en el fondo');fetchData()}
 async function rmAho(id){if(!confirm('¿Eliminar este aporte?'))return;await q(sb.from('ahorros').delete().eq('id',id));fetchData()}
+
+// =================== TARJETAS DE CRÉDITO ===================
+// Una tarjeta es un pago mensual (config_fijos.es_tarjeta) con cupo; el valor de cada mes sale del extracto (montos_mes)
+const esTarjeta=f=>!!f.es_tarjeta;
+function montoMes(f,p){return MONTOS.find(m=>String(m.id_gasto_fijo)===String(f.id)&&m.mes_periodo===p)}
+// Cupo usado ≈ deuda del último extracto − lo que has pagado de la tarjeta desde que lo anotaste
+function usoTarjeta(f){
+  const rep=MONTOS.filter(m=>String(m.id_gasto_fijo)===String(f.id)&&m.deuda_total!=null).sort((a,b)=>ts(a.created_at)-ts(b.created_at)).pop();
+  if(!rep) return null;
+  const pagos=delFijo(f).filter(a=>ts(a.created_at)>ts(rep.created_at)).reduce((s,a)=>s+N(a.monto_abonado),0);
+  const usado=Math.max(0,N(rep.deuda_total)-pagos),cupo=N(f.cupo);
+  return{usado,disp:Math.max(0,cupo-usado),pct:cupo>0?Math.min(100,Math.round(usado/cupo*100)):0};
+}
+function rTarjetas(){
+  const p=PM(),T=FIJOS.filter(esTarjeta),usos=T.map(usoTarjeta),act=T.filter(f=>activo(f,p));
+  const cupoT=T.reduce((s,f)=>s+N(f.cupo),0),usadoT=usos.filter(Boolean).reduce((s,u)=>s+u.usado,0),conUso=usos.some(Boolean);
+  const pagoT=act.reduce((s,f)=>s+cuotaDe(f,p),0),faltaT=act.reduce((s,f)=>s+restanteDe(f,p),0);
+  $('panel-tarjetas').innerHTML=`
+  <div class="info"><i class="ti ti-credit-card"></i> Cada mes, cuando te llegue el extracto, toca <b>Actualizar extracto</b> y escribe cuánto vas a pagar
+    (y la deuda total, si quieres ver tu cupo disponible). Te recuerdo la fecha límite por Telegram y correo, y al pagarla baja la cuenta con que la pagaste.</div>
+  ${T.length?`<div class="grid">
+    ${mc('Cupo total',COP(cupoT),'var(--fixed-blue)')}
+    ${mc('Usado (aprox.)',conUso?COP(usadoT):'—','var(--expense-red)',conUso?'':'Falta la deuda del extracto')}
+    ${mc('Disponible',conUso?COP(Math.max(0,cupoT-usadoT)):'—','var(--money-green)')}
+    ${mc(`Pagos de ${MO[M].toLowerCase()}`,COP(pagoT),'var(--accent)',faltaT>0?`Falta ${COP(faltaT)}`:'<i class="ti ti-check"></i> Todo pagado')}
+  </div>`:''}
+  <div class="card"><h3><i class="ti ti-credit-card"></i> Tus tarjetas</h3>
+    ${T.length?T.map(tarjetaCard).join(''):'<p class="empty">Aún no tienes tarjetas. Agrega la primera abajo.</p>'}</div>
+  <div class="card"><details ${T.length?'':'open'}><summary><i class="ti ti-plus" style="color:var(--accent)"></i> Agregar tarjeta de crédito</summary>
+    <div class="form-row">
+      <label class="f" style="flex:2">Nombre<input id="tN" placeholder="Visa Davivienda, Mastercard Nu…"></label>
+      <label class="f">Cupo total<input id="tC" type="number" inputmode="numeric" placeholder="$"></label>
+      <label class="f">Fecha límite de pago (día)<input id="tD" type="number" min="1" max="31" inputmode="numeric" placeholder="Ej. 15"></label>
+      <label class="f">Avisarme estos días antes<input id="tAv" type="number" min="0" max="31" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}"></label>
+    </div>
+    <div class="form-row">
+      <label class="f">Pago de este mes (${MO[P0.slice(5)-1].toLowerCase()})<input id="tV" type="number" inputmode="numeric" placeholder="Lo que dice el extracto"></label>
+      <label class="f">Deuda total hoy (opcional)<input id="tDe" type="number" inputmode="numeric" placeholder="Para ver tu cupo disponible"></label>
+      <label class="f">Pagar hasta (opcional)<input id="tH" type="month"></label>
+    </div>
+    <div class="sub" style="margin:12px 0 6px">¿Con qué la pagas normalmente?</div>${picker('tarjeta')}
+    <button class="btn-action" style="margin-top:12px" onclick="addTarjeta()"><i class="ti ti-plus"></i> Agregar tarjeta</button>
+  </details></div>`;
+}
+function tarjetaCard(f){
+  const p=PM(),ap=activo(f,p),u=usoTarjeta(f),mm=montoMes(f,p),cuota=cuotaDe(f,p),pag=pagadoDe(f,p),rest=ap?Math.max(0,cuota-pag):-1,id=esc(f.id);
+  const st=ap?estado(f,p,rest):{t:f.hasta_periodo&&p>f.hasta_periodo?'Terminó':'No aplica este mes',c:'var(--text-muted)'};
+  const color=u?(u.pct>=90?'var(--expense-red)':u.pct>=70?'var(--accent-gold)':'var(--money-green)'):'var(--border-strong)';
+  const abs=abonosDe(f,p).map(a=>`<div class="row-item" style="padding:6px 0">
+      <span class="sub" style="display:flex;align-items:center;gap:6px">${svgM(a.medio,18)} ${esc(MEDIOS[a.medio]?.n||'Sin medio')} <i class="ti ${(ORIGEN[a.origen]||ORIGEN.app)[0]}"></i></span>
+      <span style="display:flex;align-items:center;gap:6px"><b class="num" style="font-size:13px">${COP(a.monto_abonado)}</b>
+      <button class="btn-del" aria-label="Deshacer pago" onclick="rmAbono('${esc(a.id)}')"><i class="ti ti-arrow-back-up"></i></button></span></div>`).join('');
+  return `<div class="fijo ${rest===0?'ok':''}">
+    <div class="fijo-top">
+      <div class="fijo-ico"><i class="ti ti-credit-card"></i></div>
+      <div style="flex:1;min-width:0">
+        <div class="fijo-n">${esc(f.name)}</div>
+        <div class="sub" style="margin-top:2px">${f.dia_pago?'Paga hasta el '+f.dia_pago+' de cada mes':'<span style="color:var(--accent-gold)">sin fecha límite</span>'}${f.hasta_periodo?' · hasta '+perNom(f.hasta_periodo):''}
+          ${f.medio_pago?` · ${svgM(f.medio_pago,16)} ${MEDIOS[f.medio_pago].n}`:''}</div>
+      </div>
+      <div style="text-align:right">
+        <div class="num" style="font-weight:700;font-size:15px">${COP(cuota)}</div>
+        <span class="badge" style="background:var(--bg-card);color:${st.c}">${st.t}</span>
+      </div>
+      <button class="btn-ghost" style="padding:6px" aria-label="Editar ${esc(f.name)}" onclick="TARJ_EDIT=TARJ_EDIT==='${id}'?null:'${id}';EXTRACTO_ID=null;render()"><i class="ti ti-pencil"></i></button>
+    </div>
+    ${N(f.cupo)>0?`<div class="cupo">
+      <div class="cupo-top"><span>Cupo <b class="num">${COP(f.cupo)}</b></span>
+        <span>${u?`Usado ≈ <b class="num">${COP(u.usado)}</b> · Disponible <b class="num pos">${COP(u.disp)}</b>`:'Escribe la deuda total en el extracto para ver el disponible'}</span></div>
+      <div class="pbar"><div class="pbar-f" style="width:${u?u.pct:0}%;background:${color}"></div></div></div>`:''}
+    ${ap?`<div class="sub" style="margin-top:10px">${mm?`<i class="ti ti-file-invoice"></i> Pago de ${MO[M].toLowerCase()} según el extracto`
+      :`<span style="color:var(--accent-gold)"><i class="ti ti-alert-circle"></i> Valor aproximado: actualiza el extracto de ${MO[M].toLowerCase()}</span>`}${pag>0&&rest>0?` · abonado ${COP(pag)}, falta ${COP(rest)}`:''}</div>`:''}
+    ${abs?`<div style="margin-top:6px">${abs}</div>`:''}
+    ${rest>0?`<div class="payrow"><span class="sub">Pagado con:</span>
+      ${Object.keys(MEDIOS).map(k=>`<button class="mbtn ${k===f.medio_pago?'hab':''}" aria-label="Marcar ${esc(f.name)} pagada con ${MEDIOS[k].n}" onclick="pagar('${id}','${k}','${p}')">${svgM(k,26)}</button>`).join('')}
+      <input id="parc_${id}_${p}" class="parc" type="number" inputmode="numeric" placeholder="¿Otro valor? $" aria-label="Valor pagado (si es distinto)"></div>`:''}
+    ${EXTRACTO_ID===String(f.id)?formExtracto(f):TARJ_EDIT===String(f.id)?formTarjeta(f):
+      `<div class="acciones"><button class="btn-soft" onclick="EXTRACTO_ID='${id}';TARJ_EDIT=null;render()"><i class="ti ti-file-invoice"></i> Actualizar extracto</button></div>`}
+  </div>`;
+}
+function formExtracto(f){
+  const id=esc(f.id),mm=montoMes(f,PM());
+  return `<div class="abono"><h4><i class="ti ti-file-invoice"></i> Extracto · ${esc(f.name)}</h4>
+    <div class="form-row">
+      <label class="f">Mes<input id="ex_m" type="month" value="${perToMonth(PM())}"></label>
+      <label class="f">¿Cuánto vas a pagar?<input id="ex_v" type="number" inputmode="numeric" placeholder="Pago mínimo o total" value="${mm?N(mm.valor):''}"></label>
+      <label class="f">Deuda total de la tarjeta (opcional)<input id="ex_d" type="number" inputmode="numeric" placeholder="Para el cupo disponible" value="${mm&&mm.deuda_total!=null?N(mm.deuda_total):''}"></label>
+    </div>
+    <p class="sub" style="margin:8px 0 0">Escribe el valor que de verdad vas a pagar: el pago mínimo o el pago total del extracto.</p>
+    <div class="acciones"><button class="btn-action" onclick="guardarExtracto('${id}')"><i class="ti ti-check"></i> Guardar</button>
+      <button class="btn-ghost" onclick="EXTRACTO_ID=null;render()">Cancelar</button></div></div>`;
+}
+function formTarjeta(f){
+  const id=esc(f.id);
+  return `<div class="edit">
+    <label class="f">Nombre<input id="tE_n" value="${esc(f.name)}"></label>
+    <label class="f">Cupo total<input id="tE_c" type="number" inputmode="numeric" value="${f.cupo??''}"></label>
+    <label class="f">Fecha límite (día)<input id="tE_d" type="number" min="1" max="31" inputmode="numeric" value="${f.dia_pago??''}"></label>
+    <label class="f">Avisarme días antes<input id="tE_av" type="number" min="0" max="31" inputmode="numeric" placeholder="General: ${N(AJ.dias_aviso)}" value="${f.dias_aviso??''}"></label>
+    <label class="f">Pago aproximado (si no hay extracto)<input id="tE_a" type="number" inputmode="numeric" value="${N(f.amount)}"></label>
+    <label class="f">Pagar hasta (opcional)<input id="tE_h" type="month" value="${perToMonth(f.hasta_periodo)}"></label>
+    <label class="f">La pagas con<select id="tE_m"><option value="">—</option>${Object.keys(MEDIOS).map(k=>`<option value="${k}" ${k===f.medio_pago?'selected':''}>${MEDIOS[k].n}</option>`).join('')}</select></label>
+    <label class="f" style="flex-direction:row;align-items:center;gap:8px;min-height:42px"><input id="tE_no" type="checkbox" ${f.notificar!==false?'checked':''}> Recordarme por Telegram/correo</label>
+    <div class="acciones" style="width:100%"><button class="btn-action" onclick="saveTarjeta('${id}')"><i class="ti ti-device-floppy"></i> Guardar</button>
+      <button class="btn-ghost" onclick="TARJ_EDIT=null;render()">Cancelar</button>
+      <button class="btn-ghost" style="margin-left:auto;color:var(--expense-red)" onclick="rmF('${id}')"><i class="ti ti-trash"></i> Eliminar</button></div></div>`;
+}
+async function addTarjeta(){
+  const n=val('tN'),cupo=N(val('tC'))||null,d=parseInt(val('tD'))||null,v=N(val('tV')),deuda=val('tDe')===''?null:N(val('tDe'));
+  if(!n) return toast('Escribe el nombre de la tarjeta',true);
+  if(!d) return toast('Escribe el día límite de pago',true);
+  if(!(v>0)) return toast('Escribe cuánto vas a pagar este mes',true);
+  const fila=await q(sb.from('config_fijos').insert([{user_id:UID,name:n,amount:v,category:'Deudas',dia_pago:d,dias_aviso:intOrNull(val('tAv')),
+    medio_pago:PICK.tarjeta||null,es_tarjeta:true,cupo,hasta_periodo:monthToPer(val('tH')),notificar:true}]).select('id').single());
+  await q(sb.from('montos_mes').insert([{user_id:UID,id_gasto_fijo:fila.id,mes_periodo:P0,valor:v,deuda_total:deuda}]));
+  toast('✓ Tarjeta agregada');fetchData();
+}
+async function saveTarjeta(id){
+  if(!val('tE_n')) return toast('Escribe el nombre',true);
+  await q(sb.from('config_fijos').update({name:val('tE_n'),cupo:N(val('tE_c'))||null,dia_pago:parseInt(val('tE_d'))||null,dias_aviso:intOrNull(val('tE_av')),
+    amount:N(val('tE_a')),hasta_periodo:monthToPer(val('tE_h')),medio_pago:val('tE_m')||null,notificar:$('tE_no').checked}).eq('id',id));
+  TARJ_EDIT=null;toast('Guardado');fetchData();
+}
+async function guardarExtracto(id){
+  const f=FIJOS.find(x=>String(x.id)===String(id));if(!f)return;
+  const m=monthToPer(val('ex_m'))||PM(),v=val('ex_v');
+  if(v===''||N(v)<0) return toast('Escribe cuánto vas a pagar',true);
+  // created_at nuevo: los pagos se descuentan de esta deuda solo desde ahora
+  await q(sb.from('montos_mes').upsert({user_id:UID,id_gasto_fijo:f.id,mes_periodo:m,valor:N(v),deuda_total:val('ex_d')===''?null:N(val('ex_d')),
+    created_at:new Date().toISOString()},{onConflict:'id_gasto_fijo,mes_periodo'}));
+  EXTRACTO_ID=null;toast(`✓ Extracto de ${perNom(m)} guardado`);fetchData();
+}
 
 // =================== PROYECCIÓN 12 MESES ===================
 function rProy(){
